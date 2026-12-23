@@ -1,0 +1,374 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Superuser Dashboard — Roles &amp; Permissions</title>
+    <link rel="stylesheet" href="{% static 'leave/css/approver.css' %}">
+    <style>
+      .rbac-grid {
+        display: grid;
+        grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
+        gap: 1.25rem;
+        align-items: start;
+      }
+      .role-list {
+        display: flex;
+        flex-direction: column;
+        gap: 0.45rem;
+        margin-top: 0.75rem;
+      }
+      .role-item {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 0.65rem 0.85rem;
+        border: 1px solid #e2e8f0;
+        border-radius: 6px;
+        text-decoration: none;
+        color: #0f172a;
+        background: #ffffff;
+      }
+      .role-item.is-active {
+        border-color: #1d4ed8;
+        background: #eff6ff;
+        font-weight: 600;
+      }
+      .perm-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        align-items: center;
+        margin-bottom: 0.85rem;
+      }
+      .perm-search {
+        flex: 1 1 220px;
+        padding: 0.45rem 0.7rem;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        font-size: 0.9rem;
+      }
+      .perm-table th, .perm-table td {
+        vertical-align: middle;
+      }
+      .center-col {
+        text-align: center;
+        width: 120px;
+      }
+      .btn-primary-sm {
+        background: var(--primary, #1d4ed8);
+        color: #ffffff;
+        border: none;
+        border-radius: 6px;
+        padding: 0.55rem 1rem;
+        font-size: 0.9rem;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .btn-ghost-sm {
+        background: #f8fafc;
+        color: #0f172a;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        padding: 0.42rem 0.75rem;
+        font-size: 0.82rem;
+        cursor: pointer;
+      }
+      .topbar .btn-secondary {
+        background: transparent;
+        color: #ffffff;
+        border: 1px solid rgba(255, 255, 255, 0.55);
+        border-radius: 6px;
+        padding: 0.35rem 0.75rem;
+        font-size: 0.82rem;
+        text-decoration: none;
+        white-space: nowrap;
+      }
+      @media (max-width: 860px) {
+        .rbac-grid { grid-template-columns: 1fr; }
+      }
+    </style>
+</head>
+<body>
+    <header class="topbar">
+        <div class="brand">
+            <img class="company-logo" src="{% static 'leave/logo/ubiquity_logo_white.png' %}" alt="Ubiquity"
+                onerror="this.style.display='none'; this.nextElementSibling.style.display='inline';">
+            <span class="company-name" style="display:none;">UBIQUITY</span>
+            <span class="role-badge">Superuser</span>
+            <h1>Roles &amp; Permissions Control Center</h1>
+        </div>
+        <div class="user-meta">
+            <span>{{ request.user.get_full_name|default:request.user.username }}</span>
+            <a href="{% url 'admin_dashboard' %}" class="btn-secondary">Admin Portal</a>
+            <a href="{% url 'hr_dashboard' %}" class="btn-secondary">HR Portal</a>
+            <form action="{% url 'logout' %}" method="post" class="logout-form">
+                {% csrf_token %}
+                <button type="submit" class="btn-logout">Sign out</button>
+            </form>
+        </div>
+    </header>
+
+    <main class="container">
+        {% if messages %}
+        <div class="alerts">
+            {% for message in messages %}
+                <div class="alert {{ message.tags }}">{{ message }}</div>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        <section class="kpi-grid">
+            <div class="kpi-card highlight">
+                <span class="kpi-label">Configured Roles</span>
+                <strong class="kpi-value">{{ roles|length }}</strong>
+            </div>
+            <div class="kpi-card">
+                <span class="kpi-label">Permission Capabilities</span>
+                <strong class="kpi-value">{{ permissions|length }}</strong>
+            </div>
+        </section>
+
+        <div class="rbac-grid">
+            <!-- Left column: Role selector + Create Role -->
+            <div style="display: flex; flex-direction: column; gap: 1.25rem;">
+                <section class="panel">
+                    <div class="panel-header">
+                        <h2>Roles</h2>
+                        <span class="subtext">Select a role to edit its permissions.</span>
+                    </div>
+                    <div class="role-list">
+                        {% for role in roles %}
+                        <a href="{% url 'superuser_dashboard' %}?role_id={{ role.id }}"
+                           class="role-item {% if selected_role and selected_role.id == role.id %}is-active{% endif %}">
+                            <div>
+                                <div>{{ role.name }}</div>
+                                <div class="subtext"><code>{{ role.slug }}</code> &middot; {{ role.get_dashboard_tier_display }}</div>
+                            </div>
+                            <span class="tag">{{ role.annual_cap_days }}d</span>
+                        </a>
+                        {% empty %}
+                        <p class="empty-state">No roles configured yet.</p>
+                        {% endfor %}
+                    </div>
+                </section>
+
+                <section class="panel">
+                    <div class="panel-header">
+                        <h2>Create Role</h2>
+                        <span class="subtext">New roles are saved directly to the database.</span>
+                    </div>
+                    <form method="post" action="{% url 'superuser_create_role' %}" class="stack-form">
+                        {% csrf_token %}
+                        <div class="field-group">
+                            <label for="id_role_name">Role Name</label>
+                            <input type="text" id="id_role_name" name="name" required class="note-input" placeholder="e.g. Workforce Analyst">
+                        </div>
+                        <div class="field-group">
+                            <label for="id_role_slug">Slug (optional)</label>
+                            <input type="text" id="id_role_slug" name="slug" class="note-input" placeholder="auto-generated if blank">
+                        </div>
+                        <div class="field-group">
+                            <label for="id_dashboard_tier">Dashboard Tier</label>
+                            <select id="id_dashboard_tier" name="dashboard_tier" class="note-input">
+                                {% for val, label in dashboard_tiers %}
+                                    <option value="{{ val }}">{{ label }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="field-group">
+                            <label for="id_annual_cap_days">Annual Cap (Days)</label>
+                            <input type="number" step="0.5" min="0" id="id_annual_cap_days" name="annual_cap_days" value="21.0" class="note-input">
+                        </div>
+                        <div class="field-group">
+                            <label for="id_role_desc">Description</label>
+                            <input type="text" id="id_role_desc" name="description" class="note-input" placeholder="Short summary">
+                        </div>
+                        <button type="submit" class="btn-primary-sm">Create Role</button>
+                    </form>
+                </section>
+            </div>
+
+            <!-- Right column: Permission Matrix -->
+            <section class="panel">
+                <div class="panel-header flex-between">
+                    <div>
+                        <h2>
+                            {% if selected_role %}
+                                Permissions — {{ selected_role.name }}
+                            {% else %}
+                                Permissions Matrix
+                            {% endif %}
+                        </h2>
+                        <span class="subtext">
+                            {% if selected_role %}
+                                {{ selected_role.description|default:"Assign capabilities and program-scoping rules." }}
+                            {% else %}
+                                Create or select a role to assign permissions.
+                            {% endif %}
+                        </span>
+                    </div>
+                    {% if selected_role %}
+                    <form method="post"
+                            action="{% url 'superuser_delete_role' selected_role.id %}"
+                            onsubmit="return confirm('Delete role {{ selected_role.name|escapejs }} ({{ selected_role.slug|escapejs }})? This cannot be undone.');"
+                            style="margin: 0;">
+                        {% csrf_token %}
+                        <button type="submit" class="btn-reject" style="padding: 0.45rem 0.85rem;">
+                        Delete Role
+                        </button>
+                    </form>
+                    {% endif %}
+                </div>
+
+                {% if selected_role %}
+                <form method="post" action="{% url 'superuser_update_role_permissions' selected_role.id %}">
+                    {% csrf_token %}
+                    <div class="perm-toolbar">
+                        <input type="search"
+                               id="permSearch"
+                               class="perm-search"
+                               placeholder="Filter by label, codename, or category (e.g. scheduler)..."
+                               autocomplete="off">
+                        <button type="button" class="btn-ghost-sm" id="clearPermSearch">Clear</button>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="perm-table">
+                            <thead>
+                                <tr>
+                                    <th class="center-col">Enabled</th>
+                                    <th>Capability</th>
+                                    <th>Category</th>
+                                    <th class="center-col">Program Scoped</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for perm in permissions %}
+                                <tr class="js-perm-row"
+                                    data-search="{{ perm.label|lower }} {{ perm.codename|lower }} {{ perm.category|lower }}">
+                                    <td class="center-col">
+                                        <input type="checkbox"
+                                               name="permissions"
+                                               value="{{ perm.id }}"
+                                               data-perm-id="{{ perm.id }}"
+                                               class="js-perm-cb"
+                                               {% if perm.id in existing_perm_map %}checked{% endif %}>
+                                    </td>
+                                    <td>
+                                        <strong>{{ perm.label }}</strong>
+                                        <div class="subtext"><code>{{ perm.codename }}</code>{% if perm.description %} &mdash; {{ perm.description }}{% endif %}</div>
+                                    </td>
+                                    <td><span class="tag">{{ perm.category }}</span></td>
+                                    <td class="center-col">
+                                        <input type="checkbox"
+                                               name="program_scoped"
+                                               value="{{ perm.id }}"
+                                               data-perm-id="{{ perm.id }}"
+                                               class="js-scoped-cb">
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div style="margin-top: 1rem; display: flex; justify-content: flex-end;">
+                        <button type="submit" class="btn-approve" style="padding: 0.6rem 1.15rem;">
+                            Save Role Permissions
+                        </button>
+                    </div>
+                </form>
+                {% else %}
+                <p class="empty-state">No role selected.</p>
+                {% endif %}
+            </section>
+        </div>
+
+        <!-- Audit Log -->
+        <section class="panel" style="margin-top: 1.25rem;">
+            <div class="panel-header">
+                <h2>Recent RBAC &amp; HR Audit Log</h2>
+            </div>
+            {% if audit_logs %}
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Timestamp</th>
+                            <th>Actor</th>
+                            <th>Action</th>
+                            <th>Target</th>
+                            <th>Details</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for log in audit_logs %}
+                        <tr>
+                            <td>{{ log.created_at|date:"M d, Y H:i:s" }}</td>
+                            <td><strong>{{ log.actor_display }}</strong></td>
+                            <td><span class="tag">{{ log.get_action_display }}</span></td>
+                            <td><code>{{ log.target_username|default:"—" }}</code></td>
+                            <td>{{ log.details|default:"—" }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p class="empty-state">No audit entries yet.</p>
+            {% endif %}
+        </section>
+    </main>
+
+    <script>
+      (function () {
+        const scopedFlags = {
+          {% if selected_role %}
+            {% for rp in selected_role.role_permissions.all %}
+              "{{ rp.permission_id }}": {{ rp.program_scoped|yesno:"true,false" }},
+            {% endfor %}
+          {% endif %}
+        };
+
+        function syncRowScopedState(permId) {
+          const permCb = document.querySelector(`.js-perm-cb[data-perm-id="${permId}"]`);
+          const scopedCb = document.querySelector(`.js-scoped-cb[data-perm-id="${permId}"]`);
+          if (!permCb || !scopedCb) return;
+          scopedCb.disabled = !permCb.checked;
+          if (!permCb.checked) scopedCb.checked = false;
+        }
+
+        document.querySelectorAll(".js-scoped-cb").forEach((cb) => {
+          const id = cb.dataset.permId;
+          if (id && scopedFlags[id]) cb.checked = true;
+        });
+
+        document.querySelectorAll(".js-perm-cb").forEach((cb) => {
+          syncRowScopedState(cb.dataset.permId);
+          cb.addEventListener("change", () => syncRowScopedState(cb.dataset.permId));
+        });
+
+        const searchInput = document.getElementById("permSearch");
+        const clearBtn = document.getElementById("clearPermSearch");
+        const rows = Array.from(document.querySelectorAll(".js-perm-row"));
+
+        function applyFilter() {
+          const q = (searchInput ? searchInput.value : "").trim().toLowerCase();
+          rows.forEach((row) => {
+            const hay = row.dataset.search || "";
+            row.style.display = !q || hay.includes(q) ? "" : "none";
+          });
+        }
+
+        if (searchInput) searchInput.addEventListener("input", applyFilter);
+        if (clearBtn) {
+          clearBtn.addEventListener("click", () => {
+            if (searchInput) searchInput.value = "";
+            applyFilter();
+          });
+        }
+      })();
+    </script>
+</body>
+</html>

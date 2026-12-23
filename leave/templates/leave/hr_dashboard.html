@@ -1,0 +1,1188 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% if can_manage_hr_accounts %}HR Head Portal {% else %}HR Portal — Agent Onboarding &amp; Directory{% endif %}</title>
+    <link rel="stylesheet" href="{% static 'leave/css/approver.css' %}">
+    <style>
+    .hr-tabs-bar {
+      display: flex;
+      gap: 1.75rem;
+      border-bottom: 1px solid #e2e8f0;
+      margin: 1.25rem 0 1.25rem;
+      overflow-x: auto;
+    }
+
+    .hr-tab-btn {
+      position: relative;
+      background: none;
+      border: none;
+      padding: 0.75rem 0.25rem;
+      font-size: 0.95rem;
+      font-weight: 500;
+      color: #64748b;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: color 0.15s ease;
+    }
+
+    .hr-tab-btn:hover {
+      color: #0f172a;
+    }
+
+    .hr-tab-btn.is-active {
+      color: var(--primary);
+      font-weight: 600;
+    }
+
+    .hr-tab-btn.is-active::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: -1px;
+      height: 2.5px;
+      background: #1d4ed8;
+      border-radius: 2px 2px 0 0;
+    }
+
+    .hr-tab-panel {
+      display: none;
+    }
+
+    .hr-tab-panel.is-active {
+      display: block;
+    }
+
+    .topbar .btn-secondary {
+      background: transparent;
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.55);
+      border-radius: 6px;
+      padding: 0.35rem 0.75rem;
+      font-size: 0.82rem;
+      font-weight: 500;
+      white-space: nowrap;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    .topbar .btn-secondary:hover {
+      background: rgba(255, 255, 255, 0.14);
+    }
+
+    .filter-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.45);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+      padding: 1rem;
+    }
+
+    .filter-modal {
+      background: #ffffff;
+      border-radius: 6px;
+      width: 100%;
+      max-width: 620px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.2);
+      overflow: hidden;
+    }
+
+    .filter-modal__header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 1rem 1.25rem;
+      border-bottom: 1px solid #e5e7eb;
+    }
+
+    .filter-modal__header h2 {
+      margin: 0;
+      font-size: 1.15rem;
+      font-weight: 600;
+    }
+
+    .filter-modal__close {
+      background: none;
+      border: none;
+      font-size: 1.4rem;
+      line-height: 1;
+      cursor: pointer;
+      color: #6b7280;
+    }
+
+    .filter-modal__body {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 1.25rem;
+      padding: 1.25rem;
+    }
+
+    .filter-col__title {
+      font-weight: 600;
+      margin-bottom: 0.5rem;
+      color: #111827;
+    }
+
+    .filter-search {
+      width: 100%;
+      padding: 0.45rem 0.65rem;
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      margin-bottom: 0.65rem;
+      font-size: 0.9rem;
+    }
+
+    .filter-checklist {
+      max-height: 240px;
+      overflow-y: auto;
+      border: 1px solid #f1f5f9;
+      border-radius: 4px;
+      padding: 0.35rem 0.5rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.4rem;
+    }
+
+    .filter-check-item {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 0.9rem;
+      cursor: pointer;
+    }
+
+    .filter-modal__footer {
+      display: flex;
+      justify-content: flex-end;
+      gap: 0.6rem;
+      padding: 0.85rem 1.25rem;
+      border-top: 1px solid #e5e7eb;
+    }
+
+    .btn-outline {
+      background: #ffffff;
+      color: #2563eb;
+      border: 1px solid #93c5fd;
+      border-radius: 4px;
+      padding: 0.45rem 0.9rem;
+      cursor: pointer;
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #ffffff;
+      border: none;
+      border-radius: 4px;
+      padding: 0.45rem 0.95rem;
+      cursor: pointer;
+    }
+
+    .inline-edit-row {
+      display: flex;
+      gap: 0.35rem;
+      flex-wrap: nowrap;
+      align-items: center;
+    }
+
+    .program-tags-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.3rem;
+    }
+
+    @media (max-width: 560px) {
+      .filter-modal__body {
+        grid-template-columns: 1fr;
+      }
+    }
+    </style>
+</head>
+<body>
+    <header class="topbar">
+        <div class="brand">
+            <img class="company-logo" src="{% static 'leave/logo/ubiquity_logo_white.png' %}" alt="Ubiquity"
+                onerror="this.style.display='none'; this.nextElementSibling.style.display='inline';">
+            <span class="company-name" style="display:none;">UBIQUITY</span>
+            <span class="role-badge">HR Portal</span>
+            <h1>{% if can_manage_hr_accounts %}Human Resource Dashboard (Head){% else %}HR Agent Onboarding &amp; Database{% endif %}</h1>
+        </div>
+        <div class="user-meta">
+            <span>{{ profile.full_name|default:request.user.get_full_name|default:request.user.username }}</span>
+            <a href="{% url 'change_password_with_questions' %}">Change password</a>
+            <form action="{% url 'logout' %}" method="post" class="logout-form">
+                {% csrf_token %}
+                <button type="submit" class="btn-logout">Sign out</button>
+            </form>
+        </div>
+    </header>
+
+    <main class="container">
+        {% if profile.must_change_password %}
+        <div class="alerts">
+            <div class="alert error">
+                Password change required: please <a href="{% url 'change_password_with_questions' %}" style="color: inherit; font-weight: 700;">set a new password and 3 security questions</a>. You will stay signed in once verified.
+            </div>
+        </div>
+        {% endif %}
+
+        {% if messages %}
+        <div class="alerts">
+            {% for message in messages %}
+                <div class="alert {{ message.tags }}">{{ message }}</div>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        <!-- KPI Summary -->
+        <section class="kpi-grid">
+            <div class="kpi-card highlight">
+                <span class="kpi-label">Total Onboarded Agents</span>
+                <strong class="kpi-value">{{ total_agents }}</strong>
+            </div>
+            <div class="kpi-card">
+                <span class="kpi-label">Active Programs</span>
+                <strong class="kpi-value">{{ programs_count }}</strong>
+            </div>
+        </section>
+
+        <nav class="hr-tabs-bar" role="tablist" aria-label="HR Portal Sections">
+            <button type="button" class="hr-tab-btn is-active" role="tab" aria-selected="true" data-tab="onboarding">
+                Onboarding
+            </button>
+            <button type="button" class="hr-tab-btn" role="tab" aria-selected="false" data-tab="assign-programs">
+                Assign Programs &amp; Supervisors
+            </button>
+            <button type="button" class="hr-tab-btn" role="tab" aria-selected="false" data-tab="agent-list">
+                Agent List
+            </button>
+        </nav>
+
+        <!-- Tab 1: Onboarding (Bulk Upload Agents CSV, Add Single Agent, Add Staff) -->
+        <div id="tab-onboarding" class="hr-tab-panel is-active" role="tabpanel">
+            <div class="hr-upload-grid">
+                <!-- Option 1: Single Agent Entry -->
+                <section class="panel">
+                    <div class="panel-header">
+                        <h2>Add Single Agent</h2>
+                        <span class="subtext">Creates an agent profile and login username; default password requires setup on first sign-in.</span>
+                    </div>
+
+                    <form method="post" action="{% url 'hr_add_single_agent' %}" class="stack-form">
+                        {% csrf_token %}
+                        <div class="field-group">
+                            <label for="{{ single_form.username.id_for_label }}">Username</label>
+                            {{ single_form.username }}
+                        </div>
+                        <div class="field-group">
+                            <label for="{{ single_form.agent_id.id_for_label }}">Agent ID</label>
+                            {{ single_form.agent_id }}
+                        </div>
+                        <div class="field-group">
+                            <label for="{{ single_form.agent_name.id_for_label }}">Agent Full Name</label>
+                            {{ single_form.agent_name }}
+                        </div>
+                        <div class="field-group">
+                            <label for="{{ single_form.email.id_for_label }}">Email</label>
+                            {{ single_form.email }}
+                        </div>
+                        <div class="field-group">
+                            <label for="{{ single_form.program.id_for_label }}">Agent's Program</label>
+                            {{ single_form.program }}
+                        </div>
+                        <div class="field-group">
+                            <label for="{{ single_form.hire_date.id_for_label }}">Hire Date</label>
+                            {{ single_form.hire_date }}
+                        </div>
+                        <button type="submit" class="btn-approve" style="padding: 0.65rem 1rem; margin-top: 0.4rem;">
+                            Save Agent to Database
+                        </button>
+                    </form>
+                </section>
+
+                <!-- Option 2: Bulk CSV Upload -->
+                <section class="panel">
+                    <div class="panel-header flex-between">
+                        <div>
+                            <h2>Bulk Upload Agents (CSV)</h2>
+                            <span class="subtext">Upload multiple agents at once from Excel or Google Sheets (.csv). Default password requires setup on first sign-in.</span>
+                        </div>
+                        <div style="display: flex; gap: 0.45rem; flex-wrap: wrap; align-items: center;">
+                            <a href="{% url 'hr_download_csv_template' %}" class="tag" style="text-decoration: none;">
+                                &#11015; Download CSV Template
+                            </a>
+                            <a href="{% url 'export_approved_leaves_csv' %}" class="tag" style="text-decoration: none;">
+                                &#11015; Download Approved Leaves (CSV)
+                            </a>
+                        </div>
+                    </div>
+
+                    <div class="csv-guide">
+                        <strong>CSV Columns:</strong>
+                        <code>username, agent_id, agent_name, email, program, site, hire_date</code>
+                        <div class="subtext" style="margin-top: 0.3rem;">
+                            Accepts dates in <code>YYYY-MM-DD</code> (e.g. 2026-09-01) or <code>DD/MM/YYYY</code>.
+                        </div>
+                    </div>
+
+                    <form method="post" action="{% url 'hr_bulk_upload_agents' %}" enctype="multipart/form-data" class="stack-form">
+                        {% csrf_token %}
+                        <div class="field-group">
+                            <label for="{{ bulk_form.csv_file.id_for_label }}">Select CSV File</label>
+                            {{ bulk_form.csv_file }}
+                        </div>
+                        <button type="submit" class="btn-approve" style="padding: 0.65rem 1rem; margin-top: 0.4rem;">
+                            Upload &amp; Import Agents
+                        </button>
+                    </form>
+                </section>
+            </div>
+
+            <!-- Option 3: Add Staff (TL, RTA, QA, Trainer, OM, Scheduler, HR) -->
+            <section class="panel">
+                <div class="panel-header">
+                    <div>
+                        <h2>Add Staff Account</h2>
+                        <span class="subtext">Create a Team Leader, Real-Time Analyst, Quality Analyst, Trainer, Operations Manager...</span>
+                    </div>
+                </div>
+
+                <form method="post" action="{% url 'hr_add_staff' %}" class="form-grid">
+                    {% csrf_token %}
+                    <div class="form-group">
+                        <label for="id_staff_username">Username</label>
+                        <input type="text" id="id_staff_username" name="username" required class="note-input" placeholder="e.g. ama.qa">
+                    </div>
+                    <div class="form-group">
+                        <label for="id_staff_full_name">Full Name</label>
+                        <input type="text" id="id_staff_full_name" name="full_name" required class="note-input" placeholder="e.g. Ama Mensah">
+                    </div>
+                    <div class="form-group">
+                        <label for="id_staff_email">Email</label>
+                        <input type="email" id="id_staff_email" name="email" required class="note-input" placeholder="e.g. ama.qa@company.com">
+                    </div>
+                    <div class="form-group">
+                        <label for="id_staff_role">Role</label>
+                        <select id="id_staff_role" name="role" required class="note-input">
+                            {% for val, label in staff_form.fields.role.choices %}
+                                {% if val != "hr" and val != "hr_head" or can_manage_hr_accounts %}
+                                    <option value="{{ val }}">{{ label }}</option>
+                                {% endif %}
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="form-group" id="staffSupervisorGroup">
+                        <label for="id_staff_leave_supervisor">Assigned Leave Supervisor</label>
+                        {{ staff_form.leave_supervisor }}
+                    </div>
+                    <div class="form-group">
+                        <label for="id_staff_hire_date">Hire Date</label>
+                        <input type="date" id="id_staff_hire_date" name="hire_date" value="{% now 'Y-m-d' %}" class="note-input">
+                    </div>
+                    <div class="form-group">
+                        <label for="id_staff_programs">Assigned Programs (Optional)</label>
+                        <input type="text" id="id_staff_programs" name="programs" class="note-input" placeholder="Customer Care, Technical Support">
+                    </div>
+                    <div class="form-group" style="align-self: end;">
+                        <button type="submit" class="btn-approve">Create Staff Account</button>
+                    </div>
+                </form>
+            </section>
+
+            <!-- HR Audit Log (HR Head Only) -->
+            {% if can_manage_hr_accounts %}
+            <section class="panel" style="margin-top: 1.25rem;">
+                <div class="panel-header flex-between">
+                    <div>
+                        <h2>HR Audit Log</h2>
+                        <span class="subtext">Records onboarding, edits, program assignments, supervisor changes, status changes, and user deletions.</span>
+                    </div>
+                    <a href="{% url 'export_hr_audit_logs_csv' %}" class="tag" style="text-decoration: none;">
+                        &#11015; Download Full Audit Log (CSV)
+                    </a>
+                </div>
+
+                {% if hr_audit_logs %}
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Timestamp</th>
+                                <th>Changed By</th>
+                                <th>Action</th>
+                                <th>Target User</th>
+                                <th>Role</th>
+                                <th>Details</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for log in hr_audit_logs %}
+                            <tr>
+                                <td>{{ log.created_at|date:"M d, Y H:i:s" }}</td>
+                                <td><strong>{{ log.actor_display }}</strong></td>
+                                <td><span class="tag">{{ log.get_action_display }}</span></td>
+                                <td><code>{{ log.target_username|default:"—" }}</code></td>
+                                <td>{{ log.target_role|default:"—" }}</td>
+                                <td>{{ log.details|default:"—" }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <p class="empty-state">No HR audit entries recorded yet.</p>
+                {% endif %}
+            </section>
+            {% endif %}
+        </div>
+
+        <!-- Tab 2: Assign Programs & Supervisors -->
+        <div id="tab-assign-programs" class="hr-tab-panel" role="tabpanel">
+            <section class="panel" style="margin-bottom: 1.25rem;">
+                <div class="panel-header">
+                    <h2>Manage Leave Supervisors</h2>
+                    <span class="subtext">Add or remove who can be selected as a <code>leave_supervisor</code> (OMs, TLs, Schedulers, HR, or other staff).</span>
+                </div>
+
+                <form method="post" action="{% url 'hr_add_supervisor' %}" class="form-grid" style="margin-bottom: 1rem;">
+                    {% csrf_token %}
+                    <div class="form-group">
+                        <label for="id_supervisor_user">Add User to Supervisor List</label>
+                        <select id="id_supervisor_user" name="user_id" required class="note-input">
+                            <option value="">-- Select user --</option>
+                            {% for u in eligible_supervisor_users %}
+                                <option value="{{ u.id }}">{{ u.username }}{% if u.profile.full_name %} — {{ u.profile.full_name }}{% endif %}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="id_supervisor_notes">Notes (Optional)</label>
+                        <input type="text" id="id_supervisor_notes" name="notes" class="note-input" placeholder="e.g. FinTech QA Lead">
+                    </div>
+                    <div class="form-group" style="align-self: end;">
+                        <button type="submit" class="btn-approve">Add Supervisor</button>
+                    </div>
+                </form>
+
+                {% if active_supervisors %}
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Supervisor</th>
+                                <th>Role</th>
+                                <th>Notes</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for sup in active_supervisors %}
+                            <tr>
+                                <td><strong>@{{ sup.user.username }}</strong></td>
+                                <td><span class="tag">{{ sup.user.profile.get_role_display|default:"User" }}</span></td>
+                                <td>{{ sup.notes|default:"—" }}</td>
+                                <td>
+                                    <form method="post" action="{% url 'hr_remove_supervisor' sup.id %}" style="margin: 0;">
+                                        {% csrf_token %}
+                                        <button type="submit" class="btn-reject">Remove</button>
+                                    </form>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <p class="empty-state">No supervisors in the list yet. Add one above.</p>
+                {% endif %}
+            </section>
+
+            <section class="panel">
+                <div class="panel-header">
+                    <h2>Assign Programs &amp; Leave Supervisors</h2>
+                    <span class="subtext">
+                        Click <strong>Edit</strong> on any staff row to update role, assigned programs, or leave supervisor.
+                    </span>
+                </div>
+
+                {% if managers_and_leads %}
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>User</th>
+                                <th>Role</th>
+                                <th>Leave Supervisor</th>
+                                <th>Assigned Programs</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for member in managers_and_leads %}
+                            {% with assigned_list=member.assigned_programs %}
+                            <tr>
+                                <td>
+                                    <strong>{{ member.full_name|default:member.user.get_full_name|default:member.user.username }}</strong>
+                                    <div class="subtext"><code>{{ member.user.username }}</code></div>
+                                </td>
+                                <td><span class="tag">{{ member.role_obj.name|default:member.get_role_display }}</span></td>
+                                <td>
+                                    {% if member.leave_supervisor %}
+                                        <span class="tag">@{{ member.leave_supervisor.username }}</span>
+                                    {% else %}
+                                        <span class="muted">None</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    {% if assigned_list %}
+                                        <div class="program-tags-wrap">
+                                            {% for p in assigned_list %}
+                                                <span class="tag">{{ p }}</span>
+                                            {% endfor %}
+                                        </div>
+                                    {% else %}
+                                        <span class="muted">All Programs</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    <div class="inline-edit-row">
+                                        {% if can_manage_hr_accounts or member.role != "hr" and member.role != "hr_head" %}
+                                        <button
+                                            type="button"
+                                            class="btn-approve edit-staff-btn"
+                                            style="white-space: nowrap;"
+                                            data-action="{% url 'hr_edit_staff' member.id %}"
+                                            data-username="{{ member.user.username }}"
+                                            data-name="{{ member.full_name|default:member.user.get_full_name|default:member.user.username }}"
+                                            data-email="{{ member.user.email|default:'' }}"
+                                            data-role="{{ member.role }}"
+                                            data-programs="{{ member.programs|default:'' }}"
+                                            data-hire-date="{{ member.hire_date|date:'Y-m-d' }}"
+                                            data-supervisor-id="{{ member.leave_supervisor_id|default:'' }}"
+                                            data-supervisor-username="{{ member.leave_supervisor.username|default:'' }}"
+                                        >Edit</button>
+                                        {% endif %}
+
+                                        {% if member.user.id != request.user.id %}
+                                            {% if can_manage_hr_accounts or member.role != "hr" and member.role != "hr_head" %}
+                                            <form method="post" action="{% url 'hr_reset_security_questions' member.user.id %}" style="display: inline-flex; margin: 0;" onsubmit="return confirm('Reset security questions and temporary password for {{ member.user.username }}? They will be forced to re-enroll on next login.');">
+                                                {% csrf_token %}
+                                                <button type="submit" class="btn-secondary" style="color: #0f172a; border-color: #cbd5e1; white-space: nowrap;">Reset Security Q&amp;A</button>
+                                            </form>
+                                            {% endif %}
+                                            <form method="post" action="{% url 'hr_manage_user_status' member.user.id %}" style="display: inline-flex; margin: 0;" onsubmit="return confirm('Permanently delete {{ member.user.username }} ({{ member.get_role_display }})? This cannot be undone.');">
+                                                {% csrf_token %}
+                                                <input type="hidden" name="action" value="delete">
+                                                <button type="submit" class="btn-reject" style="white-space: nowrap;">Delete</button>
+                                            </form>
+                                        {% else %}
+                                        <span class="muted">—</span>
+                                        {% endif %}
+                                    </div>
+                                </td>
+                            </tr>
+                            {% endwith %}
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <p class="empty-state">No staff accounts found yet.</p>
+                {% endif %}
+            </section>
+        </div>
+
+        <!-- Tab 3: Master Agent Database Table -->
+        <div id="tab-agent-list" class="hr-tab-panel" role="tabpanel">
+            <section class="panel">
+                <div class="panel-header flex-between">
+                    <div>
+                        <h2>Agent List</h2>
+                        <span class="subtext">All agents currently registered in the leave database.</span>
+                    </div>
+                    <div style="display: flex; gap: 0.5rem; align-items: center;">
+                        <input type="search" id="hrSearch" placeholder="Search ID, name, or program..." class="search-input">
+                        <button type="button" id="openFilterModalBtn" class="btn-secondary">Filter</button>
+                    </div>
+                </div>
+
+                {% if agents %}
+                <div class="table-wrap">
+                    <table id="hrAgentsTable">
+                        <thead>
+                            <tr>
+                                <th>Agent ID</th>
+                                <th>Agent Name</th>
+                                <th>Program</th>
+                                <th>Hire Date</th>
+                                <th>Login Username</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for p in agents %}
+                            <tr class="hr-agent-row" data-program="{{ p.program|default:'' }}" data-site="{{ p.site|default:'' }}">
+                                <td><span class="tag">{{ p.agent_id|default:"—" }}</span></td>
+                                <td><strong>{{ p.full_name|default:p.user.get_full_name|default:p.user.username }}</strong></td>
+                                <td>{{ p.program|default:"—" }}</td>
+                                <td>{{ p.hire_date|date:"M d, Y" }}</td>
+                                <td><code>{{ p.user.username }}</code></td>
+                                <td>
+                                    <div class="inline-edit-row">
+                                        <button
+                                            type="button"
+                                            class="btn-approve edit-agent-btn"
+                                            style="white-space: nowrap;"
+                                            data-action="{% url 'hr_edit_agent' p.id %}"
+                                            data-username="{{ p.user.username }}"
+                                            data-name="{{ p.full_name|default:p.user.get_full_name|default:p.user.username }}"
+                                            data-agent-id="{{ p.agent_id|default:'' }}"
+                                            data-email="{{ p.user.email|default:'' }}"
+                                            data-program="{{ p.program|default:'' }}"
+                                            data-hire-date="{{ p.hire_date|date:'Y-m-d' }}"
+                                        >Edit</button>
+
+                                        <form method="post" action="{% url 'hr_reset_security_questions' p.user.id %}" style="display: inline-flex; margin: 0;" onsubmit="return confirm('Reset security questions and temporary password for {{ p.user.username }}? They will be forced to re-enroll on next login.');">
+                                            {% csrf_token %}
+                                            <button type="submit" class="btn-secondary" style="color: #0f172a; border-color: #cbd5e1; white-space: nowrap;">Reset Security Q&amp;A</button>
+                                        </form>
+
+                                        <form method="post" action="{% url 'hr_manage_user_status' p.user.id %}" style="display: inline-flex; margin: 0;" onsubmit="return confirm('Are you sure you want to delete {{ p.user.username }}?');">
+                                            {% csrf_token %}
+                                            <input type="hidden" name="action" value="delete">
+                                            <button type="submit" class="btn-reject" style="white-space: nowrap;">Delete</button>
+                                        </form>
+                                    </div>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <p class="empty-state">No agents in the database yet. Add one above or upload a CSV.</p>
+                {% endif %}
+            </section>
+        </div>
+
+    </main>
+
+    <!-- Filter Popup Modal (Program & Site only) -->
+    <div id="hrFilterModal" class="filter-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="hrFilterTitle">
+      <div class="filter-modal">
+        <div class="filter-modal__header">
+          <h2 id="hrFilterTitle">Filter by</h2>
+          <button type="button" id="closeFilterModalBtn" class="filter-modal__close" aria-label="Close">&times;</button>
+        </div>
+
+        <div class="filter-modal__body">
+          <div class="filter-col">
+            <div class="filter-col__title">Program</div>
+            <input type="search" id="programSearchInput" class="filter-search" placeholder="Search program">
+            <div class="filter-checklist" id="programCheckboxList">
+              <label class="filter-check-item">
+                <input type="checkbox" id="selectAllPrograms">
+                <span>Select all</span>
+              </label>
+              {% for prog in available_programs %}
+              <label class="filter-check-item" data-label="{{ prog|lower }}">
+                <input type="checkbox" class="program-checkbox" value="{{ prog|lower }}">
+                <span>{{ prog }}</span>
+              </label>
+              {% endfor %}
+            </div>
+          </div>
+
+          <div class="filter-col">
+            <div class="filter-col__title">Site</div>
+            <input type="search" id="siteSearchInput" class="filter-search" placeholder="Search sites">
+            <div class="filter-checklist" id="siteCheckboxList">
+              <label class="filter-check-item">
+                <input type="checkbox" id="selectAllSites">
+                <span>Select all</span>
+              </label>
+              {% for site_name in available_sites %}
+              <label class="filter-check-item" data-label="{{ site_name|lower }}">
+                <input type="checkbox" class="site-checkbox" value="{{ site_name|lower }}">
+                <span>{{ site_name }}</span>
+              </label>
+              {% endfor %}
+            </div>
+          </div>
+        </div>
+
+        <div class="filter-modal__footer">
+          <button type="button" id="cancelFilterModalBtn" class="btn-outline">Cancel</button>
+          <button type="button" id="applyFilterModalBtn" class="btn-primary">Set Filter</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Edit Agent Popup Modal -->
+    <div id="hrEditAgentModal" class="filter-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="hrEditAgentTitle">
+      <div class="filter-modal" style="max-width: 480px;">
+        <div class="filter-modal__header">
+          <h2 id="hrEditAgentTitle">Edit Agent</h2>
+          <button type="button" id="closeEditAgentModalBtn" class="filter-modal__close" aria-label="Close">&times;</button>
+        </div>
+
+        <form id="hrEditAgentForm" method="post" action="">
+          {% csrf_token %}
+          <div style="padding: 1.15rem 1.25rem; display: flex; flex-direction: column; gap: 0.75rem;">
+            <div class="subtext">Username: <code id="editAgentUsername"></code></div>
+
+            <div class="field-group">
+              <label for="editAgentName">Agent Name</label>
+              <input type="text" id="editAgentName" name="agent_name" required class="note-input">
+            </div>
+            <div class="field-group">
+              <label for="editAgentId">Agent ID</label>
+              <input type="text" id="editAgentId" name="agent_id" required class="note-input">
+            </div>
+            <div class="field-group">
+              <label for="editAgentEmail">Email</label>
+              <input type="email" id="editAgentEmail" name="email" required class="note-input">
+            </div>
+            <div class="field-group">
+              <label for="editAgentProgram">Program</label>
+              <input type="text" id="editAgentProgram" name="program" required class="note-input">
+            </div>
+            <div class="field-group">
+              <label for="editAgentHireDate">Hire Date</label>
+              <input type="date" id="editAgentHireDate" name="hire_date" required class="note-input">
+            </div>
+          </div>
+
+          <div class="filter-modal__footer">
+            <button type="button" id="cancelEditAgentModalBtn" class="btn-outline">Cancel</button>
+            <button type="submit" class="btn-primary">Save Changes</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Edit Staff Popup Modal -->
+    <div id="hrEditStaffModal" class="filter-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="hrEditStaffTitle">
+      <div class="filter-modal" style="max-width: 500px;">
+        <div class="filter-modal__header">
+          <h2 id="hrEditStaffTitle">Edit Staff Account</h2>
+          <button type="button" id="closeEditStaffModalBtn" class="filter-modal__close" aria-label="Close">&times;</button>
+        </div>
+
+        <form id="hrEditStaffForm" method="post" action="">
+          {% csrf_token %}
+          <div style="padding: 1.15rem 1.25rem; display: flex; flex-direction: column; gap: 0.75rem;">
+            <div class="subtext">Username: <code id="editStaffUsername"></code></div>
+
+            <div class="field-group">
+              <label for="editStaffName">Full Name</label>
+              <input type="text" id="editStaffName" name="full_name" required class="note-input">
+            </div>
+            <div class="field-group">
+              <label for="editStaffEmail">Email</label>
+              <input type="email" id="editStaffEmail" name="email" required class="note-input">
+            </div>
+            <div class="field-group">
+              <label for="editStaffRole">Role</label>
+              <select id="editStaffRole" name="role" required class="note-input">
+                {% for val, label in staff_form.fields.role.choices %}
+                  {% if val != "hr" and val != "hr_head" or can_manage_hr_accounts %}
+                    <option value="{{ val }}">{{ label }}</option>
+                  {% endif %}
+                {% endfor %}
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="editStaffSupervisor">Assigned Leave Supervisor</label>
+              <select id="editStaffSupervisor" name="leave_supervisor_id" class="note-input">
+                <option value="">-- No supervisor --</option>
+                {% for sup in supervisor_choices %}
+                  <option value="{{ sup.id }}">{{ sup.username }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="editStaffPrograms">Assigned Programs</label>
+              <select id="editStaffPrograms" name="programs" class="note-input">
+                <option value="">-- All Programs --</option>
+                {% for prog in available_programs %}
+                  <option value="{{ prog }}">{{ prog }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="editStaffHireDate">Hire Date</label>
+              <input type="date" id="editStaffHireDate" name="hire_date" class="note-input">
+            </div>
+          </div>
+
+          <div class="filter-modal__footer">
+            <button type="button" id="cancelEditStaffModalBtn" class="btn-outline">Cancel</button>
+            <button type="submit" class="btn-primary">Save Changes</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <script>
+        (function () {
+          const modal = document.getElementById("hrEditStaffModal");
+          const form = document.getElementById("hrEditStaffForm");
+          const closeBtn = document.getElementById("closeEditStaffModalBtn");
+          const cancelBtn = document.getElementById("cancelEditStaffModalBtn");
+          if (!modal || !form) return;
+
+          const usernameEl = document.getElementById("editStaffUsername");
+          const nameInput = document.getElementById("editStaffName");
+          const emailInput = document.getElementById("editStaffEmail");
+          const roleSelect = document.getElementById("editStaffRole");
+          const supervisorSelect = document.getElementById("editStaffSupervisor");
+          const programsInput = document.getElementById("editStaffPrograms");
+          const hireDateInput = document.getElementById("editStaffHireDate");
+
+          function syncSupervisorOption(supId, supUsername) {
+            if (!supervisorSelect) return;
+            const existingFallback = supervisorSelect.querySelector('option[data-fallback="1"]');
+            if (existingFallback) existingFallback.remove();
+
+            if (supId && !Array.from(supervisorSelect.options).some((opt) => opt.value === String(supId))) {
+              const opt = document.createElement("option");
+              opt.value = String(supId);
+              opt.textContent = `${supUsername || supId} (removed from pool)`;
+              opt.dataset.fallback = "1";
+              supervisorSelect.appendChild(opt);
+            }
+            supervisorSelect.value = supId ? String(supId) : "";
+          }
+
+          function syncProgramsOption(programsRaw) {
+            if (!programsInput) return;
+            const existingFallback = programsInput.querySelector('option[data-fallback="1"]');
+            if (existingFallback) existingFallback.remove();
+
+            const firstProgram = (programsRaw || "")
+              .split(",")
+              .map((p) => p.trim())
+              .find(Boolean) || "";
+
+            if (
+              firstProgram &&
+              !Array.from(programsInput.options).some(
+                (opt) => opt.value.toLowerCase() === firstProgram.toLowerCase()
+              )
+            ) {
+              const opt = document.createElement("option");
+              opt.value = firstProgram;
+              opt.textContent = `${firstProgram} (current)`;
+              opt.dataset.fallback = "1";
+              programsInput.appendChild(opt);
+            }
+
+            const matchedOption = Array.from(programsInput.options).find(
+              (opt) => opt.value.toLowerCase() === firstProgram.toLowerCase()
+            );
+            programsInput.value = matchedOption ? matchedOption.value : "";
+          }
+
+          function openEditModal(btn) {
+            form.action = btn.dataset.action || "";
+            if (usernameEl) usernameEl.textContent = btn.dataset.username || "";
+            if (nameInput) nameInput.value = btn.dataset.name || "";
+            if (emailInput) emailInput.value = btn.dataset.email || "";
+            if (roleSelect) roleSelect.value = btn.dataset.role || "";
+            syncSupervisorOption(btn.dataset.supervisorId || "", btn.dataset.supervisorUsername || "");
+            syncProgramsOption(btn.dataset.programs || "");
+            if (hireDateInput) hireDateInput.value = btn.dataset.hireDate || "";
+            modal.style.display = "flex";
+            if (nameInput) nameInput.focus();
+          }
+
+          function closeEditModal() {
+            modal.style.display = "none";
+          }
+
+          document.querySelectorAll(".edit-staff-btn").forEach((btn) => {
+            btn.addEventListener("click", () => openEditModal(btn));
+          });
+
+          closeBtn?.addEventListener("click", closeEditModal);
+          cancelBtn?.addEventListener("click", closeEditModal);
+
+          modal.addEventListener("click", function (e) {
+            if (e.target === modal) closeEditModal();
+          });
+
+          document.addEventListener("keydown", function (e) {
+            if (e.key === "Escape" && modal.style.display !== "none") {
+              closeEditModal();
+            }
+          });
+        })();
+    </script>
+
+    <script>
+        document.getElementById("hrSearch")?.addEventListener("input", function (e) {
+            const term = e.target.value.toLowerCase();
+            document.querySelectorAll("#hrAgentsTable .hr-agent-row").forEach(row => {
+                row.style.display = row.innerText.toLowerCase().includes(term) ? "" : "none";
+            });
+        });
+
+        (function () {
+          const modal = document.getElementById("hrFilterModal");
+          const openBtn = document.getElementById("openFilterModalBtn");
+          const closeBtn = document.getElementById("closeFilterModalBtn");
+          const cancelBtn = document.getElementById("cancelFilterModalBtn");
+          const applyBtn = document.getElementById("applyFilterModalBtn");
+
+          const programSearch = document.getElementById("programSearchInput");
+          const siteSearch = document.getElementById("siteSearchInput");
+          const selectAllPrograms = document.getElementById("selectAllPrograms");
+          const selectAllSites = document.getElementById("selectAllSites");
+
+          function openModal() {
+            if (modal) modal.style.display = "flex";
+          }
+
+          function closeModal() {
+            if (modal) modal.style.display = "none";
+          }
+
+          if (openBtn) openBtn.addEventListener("click", openModal);
+          if (closeBtn) closeBtn.addEventListener("click", closeModal);
+          if (cancelBtn) cancelBtn.addEventListener("click", closeModal);
+
+          if (modal) {
+            modal.addEventListener("click", function (e) {
+              if (e.target === modal) closeModal();
+            });
+          }
+
+          document.addEventListener("keydown", function (e) {
+            if (e.key === "Escape" && modal && modal.style.display !== "none") {
+              closeModal();
+            }
+          });
+
+          function filterCheckboxList(inputEl, listId) {
+            const query = (inputEl.value || "").trim().toLowerCase();
+            document.querySelectorAll(`#${listId} .filter-check-item[data-label]`).forEach((item) => {
+              const label = item.getAttribute("data-label") || "";
+              item.style.display = label.includes(query) ? "flex" : "none";
+            });
+          }
+
+          if (programSearch) {
+            programSearch.addEventListener("input", () => filterCheckboxList(programSearch, "programCheckboxList"));
+          }
+          if (siteSearch) {
+            siteSearch.addEventListener("input", () => filterCheckboxList(siteSearch, "siteCheckboxList"));
+          }
+
+          if (selectAllPrograms) {
+            selectAllPrograms.addEventListener("change", function () {
+              document.querySelectorAll(".program-checkbox").forEach((cb) => {
+                if (cb.closest(".filter-check-item").style.display !== "none") {
+                  cb.checked = selectAllPrograms.checked;
+                }
+              });
+            });
+          }
+
+          if (selectAllSites) {
+            selectAllSites.addEventListener("change", function () {
+              document.querySelectorAll(".site-checkbox").forEach((cb) => {
+                if (cb.closest(".filter-check-item").style.display !== "none") {
+                  cb.checked = selectAllSites.checked;
+                }
+              });
+            });
+          }
+
+          if (applyBtn) {
+            applyBtn.addEventListener("click", function () {
+              const selectedPrograms = Array.from(document.querySelectorAll(".program-checkbox:checked")).map((cb) => cb.value);
+              const selectedSites = Array.from(document.querySelectorAll(".site-checkbox:checked")).map((cb) => cb.value);
+
+              document.querySelectorAll("#hrAgentsTable tbody tr.hr-agent-row").forEach((row) => {
+                const rowProg = (row.getAttribute("data-program") || "").toLowerCase();
+                const rowSite = (row.getAttribute("data-site") || "").toLowerCase();
+
+                const progMatch = selectedPrograms.length === 0 || selectedPrograms.includes(rowProg);
+                const siteMatch = selectedSites.length === 0 || selectedSites.includes(rowSite);
+
+                row.style.display = progMatch && siteMatch ? "" : "none";
+              });
+
+              closeModal();
+            });
+          }
+        })();
+
+        (function () {
+          const buttons = document.querySelectorAll(".hr-tab-btn");
+          const panels = document.querySelectorAll(".hr-tab-panel");
+
+          function activateTab(tabName, updateHash = true) {
+            const targetPanel = document.getElementById("tab-" + tabName);
+            if (!targetPanel) return;
+
+            buttons.forEach((btn) => {
+              const isMatch = btn.dataset.tab === tabName;
+              btn.classList.toggle("is-active", isMatch);
+              btn.setAttribute("aria-selected", isMatch ? "true" : "false");
+            });
+
+            panels.forEach((panel) => {
+              panel.classList.toggle("is-active", panel.id === "tab-" + tabName);
+            });
+
+            if (updateHash && window.location.hash !== "#" + tabName) {
+              history.replaceState(null, "", "#" + tabName);
+            }
+          }
+
+          buttons.forEach((btn) => {
+            btn.addEventListener("click", () => activateTab(btn.dataset.tab));
+          });
+
+          const initialHash = window.location.hash.replace(/^#/, "");
+          if (["onboarding", "assign-programs", "agent-list"].includes(initialHash)) {
+            activateTab(initialHash, false);
+          }
+        })();
+    </script>
+    <script>
+        (function () {
+            const usernameInput = document.getElementById("{{ single_form.username.id_for_label }}");
+            const fullNameInput = document.getElementById("{{ single_form.agent_name.id_for_label }}");
+            const programInput = document.getElementById("{{ single_form.program.id_for_label }}");
+            const singleForm = usernameInput ? usernameInput.closest("form") : null;
+
+            if (usernameInput) {
+            usernameInput.addEventListener("input", function () {
+                const cleaned = this.value.replace(/\d+/g, "").toLowerCase();
+                if (this.value !== cleaned) {
+                this.value = cleaned;
+                }
+            });
+            }
+
+            if (fullNameInput) {
+            fullNameInput.addEventListener("input", function () {
+                const withoutDigits = this.value.replace(/\d+/g, "");
+                const capitalized = withoutDigits.replace(/(^|[\s\-'])([a-zA-Z])/g, function (_, sep, ch) {
+                return sep + ch.toUpperCase();
+                });
+                if (this.value !== capitalized) {
+                this.value = capitalized;
+                }
+            });
+            }
+
+            if (singleForm && programInput) {
+            singleForm.addEventListener("submit", function (e) {
+                const progVal = programInput.value.trim();
+                if (progVal && !/[a-zA-Z]/.test(progVal)) {
+                e.preventDefault();
+                alert("Program cannot contain only numbers.");
+                programInput.focus();
+                }
+            });
+            }
+        })();
+    </script>
+    <script>
+        (function () {
+            const staffUsernameInput = document.getElementById("id_staff_username");
+            const staffFullNameInput = document.getElementById("id_staff_full_name");
+            const staffEmailInput = document.getElementById("id_staff_email");
+
+            if (staffUsernameInput) {
+                staffUsernameInput.addEventListener("input", function () {
+                    const cleaned = this.value.replace(/\d+/g, "").toLowerCase();
+                    if (this.value !== cleaned) {
+                        this.value = cleaned;
+                    }
+                });
+            }
+
+           if (staffFullNameInput) {
+                staffFullNameInput.addEventListener("input", function () {
+                    const withoutDigits = this.value.replace(/\d+/g, "");
+                    const formatted = withoutDigits
+                        .toLowerCase()
+                        .replace(/(^|[\s\-'])([a-z])/g, function (_, sep, ch) {
+                            return sep + ch.toUpperCase();
+                        });
+                    if (this.value !== formatted) {
+                        this.value = formatted;
+                    }
+                });
+            }
+
+            if (staffEmailInput) {
+                staffEmailInput.addEventListener("input", function () {
+                    const cleaned = this.value.toLowerCase();
+                    if (this.value !== cleaned) {
+                        this.value = cleaned;
+                    }
+                });
+            }
+        })();
+    </script>
+    <script>
+        (function () {
+          const modal = document.getElementById("hrEditAgentModal");
+          const form = document.getElementById("hrEditAgentForm");
+          const closeBtn = document.getElementById("closeEditAgentModalBtn");
+          const cancelBtn = document.getElementById("cancelEditAgentModalBtn");
+          if (!modal || !form) return;
+
+          const usernameEl = document.getElementById("editAgentUsername");
+          const nameInput = document.getElementById("editAgentName");
+          const idInput = document.getElementById("editAgentId");
+          const emailInput = document.getElementById("editAgentEmail");
+          const programInput = document.getElementById("editAgentProgram");
+          const hireDateInput = document.getElementById("editAgentHireDate");
+
+          function openEditModal(btn) {
+            form.action = btn.dataset.action || "";
+            if (usernameEl) usernameEl.textContent = btn.dataset.username || "";
+            if (nameInput) nameInput.value = btn.dataset.name || "";
+            if (idInput) idInput.value = btn.dataset.agentId || "";
+            if (emailInput) emailInput.value = btn.dataset.email || "";
+            if (programInput) programInput.value = btn.dataset.program || "";
+            if (hireDateInput) hireDateInput.value = btn.dataset.hireDate || "";
+            modal.style.display = "flex";
+            if (nameInput) nameInput.focus();
+          }
+
+          function closeEditModal() {
+            modal.style.display = "none";
+          }
+
+          document.querySelectorAll(".edit-agent-btn").forEach((btn) => {
+            btn.addEventListener("click", () => openEditModal(btn));
+          });
+
+          closeBtn?.addEventListener("click", closeEditModal);
+          cancelBtn?.addEventListener("click", closeEditModal);
+
+          modal.addEventListener("click", function (e) {
+            if (e.target === modal) closeEditModal();
+          });
+
+          document.addEventListener("keydown", function (e) {
+            if (e.key === "Escape" && modal.style.display !== "none") {
+              closeEditModal();
+            }
+          });
+        })();
+    </script>
+</body>
+</html>

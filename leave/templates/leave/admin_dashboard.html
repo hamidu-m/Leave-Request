@@ -1,0 +1,179 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Dashboard — Staff Workspace</title>
+    <link rel="stylesheet" href="{% static 'leave/css/approver.css' %}">
+    <style>
+      .modules-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+        gap: 1rem;
+        margin-top: 0.75rem;
+      }
+      .module-card {
+        border: 1px solid #e2e8f0;
+        border-radius: 8px;
+        padding: 1rem 1.1rem;
+        background: #ffffff;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 0.85rem;
+      }
+      .module-card h3 {
+        margin: 0 0 0.25rem;
+        font-size: 1rem;
+      }
+      .module-link {
+        align-self: flex-start;
+        text-decoration: none;
+      }
+      .topbar .btn-secondary {
+        background: transparent;
+        color: #ffffff;
+        border: 1px solid rgba(255, 255, 255, 0.55);
+        border-radius: 6px;
+        padding: 0.35rem 0.75rem;
+        font-size: 0.82rem;
+        text-decoration: none;
+        white-space: nowrap;
+      }
+    </style>
+</head>
+<body>
+    <header class="topbar">
+        <div class="brand">
+            <img class="company-logo" src="{% static 'leave/logo/ubiquity_logo_white.png' %}" alt="Ubiquity"
+                onerror="this.style.display='none'; this.nextElementSibling.style.display='inline';">
+            <span class="company-name" style="display:none;">UBIQUITY</span>
+            <span class="role-badge">{{ profile.role_obj.name|default:profile.get_role_display }}</span>
+            <h1>Admin Dashboard</h1>
+        </div>
+        <div class="user-meta">
+            <span>{{ profile.full_name|default:request.user.get_full_name|default:request.user.username }}</span>
+            {% if request.user.is_superuser %}
+                <a href="{% url 'superuser_dashboard' %}" class="btn-secondary">Superuser RBAC</a>
+            {% endif %}
+            {% if caps.book_own_leave or caps.view_own_balances or caps.view_agent_dashboard or request.user.is_superuser %}
+                <a href="{% url 'staff_dashboard' %}" class="btn-secondary">My Leave</a>
+            {% endif %}
+            <a href="{% url 'change_password_with_questions' %}">Change password</a>
+            <form action="{% url 'logout' %}" method="post" class="logout-form">
+                {% csrf_token %}
+                <button type="submit" class="btn-logout">Sign out</button>
+            </form>
+        </div>
+    </header>
+
+    <main class="container">
+        {% if profile.must_change_password %}
+        <div class="alerts">
+            <div class="alert error">
+                Password change required: please <a href="{% url 'change_password_with_questions' %}" style="color: inherit; font-weight: 700;">set a new password and 3 security questions</a>.
+            </div>
+        </div>
+        {% endif %}
+
+        {% if messages %}
+        <div class="alerts">
+            {% for message in messages %}
+                <div class="alert {{ message.tags }}">{{ message }}</div>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        <section class="panel">
+            <div class="panel-header flex-between">
+                <div>
+                    <h2>Workspace Modules</h2>
+                    <span class="subtext">Sections shown below are enabled by your assigned role permissions.</span>
+                </div>
+                <div>
+                    {% if profile.assigned_programs %}
+                        {% for p in profile.assigned_programs %}
+                            <span class="tag">{{ p }}</span>
+                        {% endfor %}
+                    {% else %}
+                        <span class="tag">All Programs</span>
+                    {% endif %}
+                </div>
+            </div>
+
+            <div class="modules-grid">
+                {% if can_approve_team_leave or caps.approve_team_leave %}
+                <div class="module-card">
+                    <div>
+                        <h3>Team Leave Queue</h3>
+                        <p class="subtext">Review team requests and manage manual entries.</p>
+                    </div>
+                    <a href="{% url 'tl_dashboard' %}" class="btn-approve module-link">Open Team Leader View</a>
+                </div>
+                {% endif %}
+
+                {% if can_approve_ops_leave or caps.approve_ops_leave %}
+                <div class="module-card">
+                    <div>
+                        <h3>Operations Approvals</h3>
+                        <p class="subtext">First-layer Ops reviews and agent balance summaries.</p>
+                    </div>
+                    <a href="{% url 'ops_dashboard' %}" class="btn-approve module-link">Open Ops View</a>
+                </div>
+                {% endif %}
+
+                {% if caps.approve_scheduler_leave %}
+                <div class="module-card">
+                    <div>
+                        <h3>Scheduler Approvals</h3>
+                        <p class="subtext">Final scheduling review for operations-approved leave requests.</p>
+                    </div>
+                    <a href="{% url 'scheduler_dashboard' %}" class="btn-approve module-link">Open Scheduler View</a>
+                </div>
+                {% endif %}
+
+                {% if can_manage_agents or can_manage_staff or can_reset_security_qa or caps.manage_agents or caps.manage_staff or caps.manage_hr_accounts or caps.reset_security_qa %}
+                <div class="module-card">
+                    <div>
+                        <h3>HR &amp; Directory</h3>
+                        <p class="subtext">Onboard agents, assign programs/supervisors, and reset Q&amp;A.</p>
+                    </div>
+                    <a href="{% url 'hr_dashboard' %}" class="btn-approve module-link">Open HR Portal</a>
+                </div>
+                {% endif %}
+
+                {% if can_export_reports or caps.export_reports or caps.export_approved_leaves %}
+                <div class="module-card">
+                    <div>
+                        <h3>Leave Exports</h3>
+                        <p class="subtext">Download approved leaves as CSV.</p>
+                    </div>
+                    <a href="{% url 'export_approved_leaves_csv' %}" class="tag module-link">&#11015; Export Approved Leaves</a>
+                </div>
+                {% endif %}
+
+                {% if can_view_audit_log or caps.view_audit_log %}
+                <div class="module-card">
+                    <div>
+                        <h3>HR Audit Log</h3>
+                        <p class="subtext">Download full audit history for compliance review.</p>
+                    </div>
+                    <a href="{% url 'export_hr_audit_logs_csv' %}" class="tag module-link">&#11015; Export Audit Log</a>
+                </div>
+                {% endif %}
+
+                {% if caps.book_own_leave or caps.view_own_balances or caps.view_agent_dashboard or request.user.is_superuser %}
+                <div class="module-card">
+                    <div>
+                        <h3>Personal Leave</h3>
+                        <p class="subtext">Book your own leave and track balances.</p>
+                    </div>
+                    <a href="{% url 'staff_dashboard' %}" class="btn-secondary module-link" style="color:#0f172a; border-color:#cbd5e1;">Open Personal Leave</a>
+                </div>
+                {% endif %}
+            </div>
+        </section>
+    </main>
+</body>
+</html>

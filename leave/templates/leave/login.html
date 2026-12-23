@@ -1,0 +1,77 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in — DeskEscape</title>
+<link rel="stylesheet" href="{% static 'leave/css/auth.css' %}">
+</head>
+<body>
+  <main class="card card-wide">
+    <section class="brand">
+      <img src="{% static 'leave/img/deskescape_logo.png' %}" alt="DeskEscape - Take a Break. Book your leave">
+    </section>
+
+    <section class="form-side">
+      <h1>Sign in</h1>
+      <p class="sub">Enter your username and password.</p>
+
+      <form action="{% url 'login' %}" method="post" novalidate>
+        {% csrf_token %}
+        {% if form.non_field_errors or error_message %}
+          <div class="alert">
+            {% if error_message %}
+              {{ error_message }}
+            {% else %}
+              {% for err in form.non_field_errors %}
+                <div>{{ err }}</div>
+              {% endfor %}
+            {% endif %}
+          </div>
+        {% endif %}
+        {% if next %}
+          <input type="hidden" name="next" value="{{ next }}">
+        {% endif %}
+
+        <div class="field">
+          <label for="username">Username</label>
+          <input
+            type="text"
+            id="username"
+            name="username"
+            autocomplete="username"
+            pattern="[^0-9]*"
+            inputmode="text"
+            title="Username cannot contain numbers."
+            value="{{ form.username.value|default_if_none:'' }}"
+            required
+          >
+          {% for err in form.username.errors %}
+            <div class="alert">{{ err }}</div>
+          {% endfor %}
+        </div>
+
+        <div class="field">
+          <label for="password">Password</label>
+          <input type="password" id="password" name="password" autocomplete="current-password" required>
+          {% for err in form.password.errors %}
+            <div class="alert">{{ err }}</div>
+          {% endfor %}
+        </div>
+
+        <button type="submit" class="btn btn-primary">Sign in</button>
+        <a href="{% url 'forgot_password' %}" class="link">Forgot password?</a>
+      </form>
+    </section>
+  </main>
+
+  <script>
+    const usernameInput = document.getElementById("username");
+    if (usernameInput) {
+      usernameInput.addEventListener("input", function () {
+        this.value = this.value.replace(/[0-9]/g, "").toLowerCase();
+      });
+    }
+  </script>
+</body>
+</html>

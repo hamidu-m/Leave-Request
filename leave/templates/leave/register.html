@@ -1,0 +1,38 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Create account</title>
+<link rel="stylesheet" href="{% static 'leave/css/auth.css' %}">
+</head>
+<body>
+  <main class="card">
+    <section class="intro" aria-hidden="true">
+      <h2>Join us</h2>
+      <p>Create your account to start booking leave.</p>
+    </section>
+
+    <section class="form-side">
+      <h1>Create account</h1>
+      <p class="sub">Your hire date is used to work out your annual leave.</p>
+
+      <form action="{% url 'register' %}" method="post">
+        {% csrf_token %}
+        {% for field in form %}
+          <div class="field">
+            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+            {% if field.errors %}
+              <ul class="errors">{% for e in field.errors %}<li>{{ e }}</li>{% endfor %}</ul>
+            {% endif %}
+          </div>
+        {% endfor %}
+        <button type="submit" class="btn btn-primary">Create account</button>
+        <div class="divider">or</div>
+        <a href="{% url 'login' %}" class="btn btn-secondary">Back to sign in</a>
+      </form>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,0 +1,639 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Team Leader — Leave Portal</title>
+    <link rel="stylesheet" href="{% static 'leave/css/approver.css' %}">
+    <style>
+      .tl-tabs-bar {
+        display: flex;
+        gap: 1.75rem;
+        border-bottom: 1px solid #e2e8f0;
+        margin: 1.25rem 0 1.25rem;
+        overflow-x: auto;
+      }
+
+      .tl-tab-btn {
+        position: relative;
+        background: none;
+        border: none;
+        padding: 0.75rem 0.25rem;
+        font-size: 0.95rem;
+        font-weight: 500;
+        color: #64748b;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: color 0.15s ease;
+      }
+
+      .tl-tab-btn:hover {
+        color: #0f172a;
+      }
+
+      .tl-tab-btn.is-active {
+        color: #1d4ed8;
+        font-weight: 600;
+      }
+
+      .tl-tab-btn.is-active::after {
+        content: "";
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: -1px;
+        height: 2.5px;
+        background: #1d4ed8;
+        border-radius: 2px 2px 0 0;
+      }
+
+      .tl-tab-panel {
+        display: none;
+      }
+
+      .tl-tab-panel.is-active {
+        display: block;
+      }
+
+      .my-leave-balances {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+        gap: 0.75rem;
+        margin-bottom: 1.25rem;
+      }
+
+      .my-leave-balance-card {
+        border: 1px solid #e2e8f0;
+        border-radius: 8px;
+        padding: 0.85rem 1rem;
+        background: #f8fafc;
+      }
+
+      .my-leave-balance-label {
+        font-size: 0.8rem;
+        color: #64748b;
+        font-weight: 600;
+      }
+
+      .my-leave-balance-value {
+        font-size: 1.25rem;
+        font-weight: 700;
+        color: #0f172a;
+        margin-top: 0.2rem;
+      }
+
+      .my-leave-balance-sub {
+        font-size: 0.78rem;
+        color: #64748b;
+        margin-top: 0.15rem;
+      }
+
+      .topbar .btn-secondary {
+        background: transparent;
+        color: #ffffff;
+        border: 1px solid rgba(255, 255, 255, 0.55);
+        border-radius: 6px;
+        padding: 0.35rem 0.75rem;
+        font-size: 0.82rem;
+        font-weight: 500;
+        white-space: nowrap;
+        transition: background 0.15s ease, color 0.15s ease;
+      }
+
+      .topbar .btn-secondary:hover {
+        background: rgba(255, 255, 255, 0.14);
+      }
+
+      .notif-bell-btn {
+        position: relative;
+        width: 38px;
+        height: 38px;
+        border-radius: 10px;
+        border: 1px solid rgba(255, 255, 255, 0.24);
+        background: rgba(255, 255, 255, 0.14);
+        color: #ffffff;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        padding: 0;
+        transition: background 0.15s ease, border-color 0.15s ease;
+      }
+
+      .notif-bell-btn:hover {
+        background: rgba(255, 255, 255, 0.24);
+        border-color: rgba(255, 255, 255, 0.4);
+      }
+
+      .notif-bell-dot {
+        position: absolute;
+        top: 5px;
+        right: 5px;
+        width: 10px;
+        height: 10px;
+        border-radius: 999px;
+        background: #dc2626;
+        box-shadow: 0 0 0 2px rgb(30, 58, 138);
+      }
+    </style>
+</head>
+<body>
+    <header class="topbar">
+        <div class="brand">
+            <img class="company-logo" src="{% static 'leave/logo/ubiquity_logo_white.png' %}" alt="Ubiquity"
+                    onerror="this.style.display='none'; this.nextElementSibling.style.display='inline';">
+            <span class="company-name" style="display:none;">UBIQUITY</span>
+            <span class="role-badge">Team Leader</span>
+            <h1>Team Leader Dashboard</h1>
+        </div>
+        <div class="user-meta" style="position: relative; display: flex; align-items: center; gap: 0.75rem;">
+            {% if assigned_programs %}
+                <span class="tag">Programs: {{ assigned_programs|join:", " }}</span>
+            {% else %}
+                <span class="tag">Programs: All</span>
+            {% endif %}
+            <span>{{ profile.full_name|default:request.user.get_full_name|default:request.user.username }}</span>
+
+            <button type="button" id="tlNotifBellBtn" class="notif-bell-btn" aria-label="Notifications" aria-expanded="false" aria-controls="tlNotifDropdown">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"></path>
+                    <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+                </svg>
+                {% if unread_notifications_count > 0 %}
+                    <span id="tlNotifBadge" class="notif-bell-dot" aria-hidden="true"></span>
+                {% endif %}
+            </button>
+
+            <div id="tlNotifDropdown" style="display: none; position: absolute; right: 0; top: 120%; width: 340px; max-height: 360px; overflow-y: auto; background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 8px; box-shadow: 0 12px 28px rgba(0,0,0,0.22); z-index: 2000; text-align: left;">
+                <div style="display: flex; align-items: center; justify-content: space-between; padding: 0.65rem 0.85rem; border-bottom: 1px solid #e2e8f0; font-weight: 600; font-size: 0.9rem;">
+                    <span>Notifications{% if unread_notifications_count > 0 %} ({{ unread_notifications_count }}){% endif %}</span>
+                    {% if notifications %}
+                        <form method="post" action="{% url 'mark_all_notifications_read' %}" style="margin: 0;">
+                            {% csrf_token %}
+                            <input type="hidden" name="next" value="{{ request.path }}">
+                            <button type="submit" style="background: none; border: none; color: #2563eb; font-size: 0.78rem; font-weight: 600; cursor: pointer; padding: 0;">
+                                Mark all as read
+                            </button>
+                        </form>
+                    {% endif %}
+                </div>
+                <div class="notifications-panel">
+                    {% for n in notifications %}
+                    <div class="notification-item" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem; padding: 0.65rem 0.85rem; border-bottom: 1px solid #f1f5f9; font-size: 0.85rem;">
+                        <div style="flex: 1;">
+                            <div>{{ n.message }}</div>
+                            <div style="color: #64748b; font-size: 0.75rem; margin-top: 0.2rem;">{{ n.created_at|date:"M d, Y H:i" }}</div>
+                        </div>
+                        <form method="post" action="{% url 'mark_notification_read' n.pk %}" style="margin: 0; flex-shrink: 0;">
+                            {% csrf_token %}
+                            <input type="hidden" name="next" value="{{ request.path }}">
+                            <button type="submit" style="background: #e2e8f0; color: #0f172a; border: none; border-radius: 4px; padding: 0.2rem 0.45rem; font-size: 0.74rem; font-weight: 600; cursor: pointer;">Dismiss</button>
+                        </form>
+                    </div>
+                    {% empty %}
+                    <p class="empty-state" style="padding: 0.85rem; margin: 0;">No unread notifications.</p>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <a href="{% url 'change_password_with_questions' %}">Change password</a>
+            <form action="{% url 'logout' %}" method="post" class="logout-form">
+                {% csrf_token %}
+                <button type="submit" class="btn-logout" style="white-space: nowrap;">Sign out</button>
+            </form>
+        </div>
+    </header>
+
+    <main class="container">
+        {% if profile.must_change_password %}
+        <div class="alerts">
+            <div class="alert error">
+                Password change required: please <a href="{% url 'change_password_with_questions' %}" style="color: inherit; font-weight: 700;">set a new password and 3 security questions</a>. You will stay signed in once verified.
+            </div>
+        </div>
+        {% endif %}
+
+        {% if messages %}
+        <div class="alerts">
+            {% for message in messages %}
+                <div class="alert {{ message.tags }}">{{ message }}</div>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        <!-- Summary Counts -->
+        <section class="kpi-grid">
+            <div class="kpi-card highlight">
+                <span class="kpi-label">Pending Agent Leave Requests</span>
+                <strong class="kpi-value">{{ pending_requests|length }}</strong>
+            </div>
+            <div class="kpi-card">
+                <span class="kpi-label">Approved Agent Leave Requests</span>
+                <strong class="kpi-value">{{ approved_requests|length }}</strong>
+            </div>
+        </section>
+
+        <nav class="tl-tabs-bar" role="tablist" aria-label="Team Leader Dashboard Sections">
+            <button type="button" class="tl-tab-btn is-active" role="tab" aria-selected="true" data-tab="request-leave">
+                Request Leave
+            </button>
+            <button type="button" class="tl-tab-btn" role="tab" aria-selected="false" data-tab="my-leave">
+                My Leave
+            </button>
+            <button type="button" class="tl-tab-btn" role="tab" aria-selected="false" data-tab="pending-request">
+                Pending request
+            </button>
+            <button type="button" class="tl-tab-btn" role="tab" aria-selected="false" data-tab="approved-request">
+                Approved Request
+            </button>
+            <button type="button" class="tl-tab-btn" role="tab" aria-selected="false" data-tab="agent-list">
+                Agent List
+            </button>
+        </nav>
+
+        <!-- Tab 1: Request Leave (Manually Add Approved Leave & Book Leave on Behalf of Agent) -->
+        <div id="tab-request-leave" class="tl-tab-panel is-active" role="tabpanel">
+            <!-- Manual Direct Leave Entry (Immediate Deduction, No Extra Approval) -->
+            <section class="panel">
+                <div class="panel-header">
+                    <h2>Manually Add Approved Leave</h2>
+                    <span class="subtext">
+                        Records emergency leave directly as Approved without waiting for approval and immediately deducts from the agent's accrued leave balance.
+                    </span>
+                </div>
+
+                <form method="post" action="{% url 'add_manual_leave' %}" class="emergency-grid">
+                    {% csrf_token %}
+                    <div class="field-group">
+                        <label for="{{ manual_form.agent.id_for_label }}">Agent</label>
+                        {{ manual_form.agent }}
+                    </div>
+                    <div class="field-group">
+                        <label for="{{ manual_form.leave_type.id_for_label }}">Leave Type</label>
+                        {{ manual_form.leave_type }}
+                    </div>
+                    <div class="field-group">
+                        <label for="{{ manual_form.start_date.id_for_label }}">Start Date</label>
+                        {{ manual_form.start_date }}
+                    </div>
+                    <div class="field-group">
+                        <label for="{{ manual_form.end_date.id_for_label }}">End Date</label>
+                        {{ manual_form.end_date }}
+                    </div>
+                    <div class="field-group">
+                        <label for="{{ manual_form.days.id_for_label }}">Days to Deduct</label>
+                        {{ manual_form.days }}
+                    </div>
+                    <div class="field-group">
+                        <label for="{{ manual_form.note.id_for_label }}">Comment</label>
+                        {{ manual_form.note }}
+                    </div>
+                    <div class="field-group field-action">
+                        <button type="submit" class="btn-approve">Add &amp; Deduct Leave</button>
+                    </div>
+                </form>
+            </section>
+
+            <!-- Book Leave on Behalf of Agent (Routed Through OM & Scheduler) -->
+            <section class="panel">
+                <div class="panel-header">
+                    <h2>Book Leave on Behalf of Agent</h2>
+                    <span class="subtext">
+                        Submits a leave request for an agent.
+                    </span>
+                </div>
+
+                <form method="post" action="{% url 'tl_book_agent_leave' %}" class="emergency-grid">
+                    {% csrf_token %}
+                    <div class="field-group">
+                        <label for="{{ tl_booking_form.agent.id_for_label }}">Agent</label>
+                        {{ tl_booking_form.agent }}
+                    </div>
+                    <div class="field-group">
+                        <label for="{{ tl_booking_form.leave_type.id_for_label }}">Leave Type</label>
+                        {{ tl_booking_form.leave_type }}
+                    </div>
+                    <div class="field-group">
+                        <label for="{{ tl_booking_form.start_date.id_for_label }}">Start Date</label>
+                        {{ tl_booking_form.start_date }}
+                    </div>
+                    <div class="field-group">
+                        <label for="{{ tl_booking_form.end_date.id_for_label }}">End Date</label>
+                        {{ tl_booking_form.end_date }}
+                    </div>
+                    <div class="field-group">
+                        <label for="{{ tl_booking_form.agent_comment.id_for_label }}">Comment (Optional)</label>
+                        {{ tl_booking_form.agent_comment }}
+                    </div>
+                    <div class="field-group field-action">
+                        <button type="submit" class="btn-approve">Submit for Approval</button>
+                    </div>
+                </form>
+            </section>
+        </div>
+
+        <!-- Tab 2: My Leave (TL Self-Booking & Personal Leave History) -->
+        <div id="tab-my-leave" class="tl-tab-panel" role="tabpanel">
+            <section class="panel">
+                <div class="panel-header">
+                    <h2>Book My Leave</h2>
+                    <span class="subtext">
+                        Submitted directly to your assigned Operations Manager for final approval (no Scheduler step required).
+                    </span>
+                </div>
+
+                {% if my_balances %}
+                <div class="my-leave-balances">
+                    {% for bal in my_balances %}
+                    <div class="my-leave-balance-card">
+                        <div class="my-leave-balance-label">{{ bal.label }}</div>
+                        <div class="my-leave-balance-value">{{ bal.available }} day(s)</div>
+                        <div class="my-leave-balance-sub">Used: {{ bal.used }} day(s)</div>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% endif %}
+
+                <form method="post" action="{% url 'tl_book_own_leave' %}" class="emergency-grid">
+                    {% csrf_token %}
+                    <div class="field-group">
+                        <label for="{{ tl_self_form.leave_type.id_for_label }}">Leave Type</label>
+                        {{ tl_self_form.leave_type }}
+                    </div>
+                    <div class="field-group">
+                        <label for="{{ tl_self_form.start_date.id_for_label }}">Start Date</label>
+                        {{ tl_self_form.start_date }}
+                    </div>
+                    <div class="field-group">
+                        <label for="{{ tl_self_form.end_date.id_for_label }}">End Date</label>
+                        {{ tl_self_form.end_date }}
+                    </div>
+                    <div class="field-group" style="grid-column: 1 / -1;">
+                        <label for="{{ tl_self_form.agent_comment.id_for_label }}">Comment (Optional)</label>
+                        {{ tl_self_form.agent_comment }}
+                    </div>
+                    <div class="field-group field-action">
+                        <button type="submit" class="btn-approve">Request My Leave</button>
+                    </div>
+                </form>
+            </section>
+
+            <section class="panel">
+                <div class="panel-header">
+                    <h2>My Leave History</h2>
+                    <span class="subtext">Your personal leave requests and Operations Manager decisions.</span>
+                </div>
+
+                {% if my_leave_requests %}
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Leave Type</th>
+                                <th>Date Range</th>
+                                <th>Days</th>
+                                <th>Status</th>
+                                <th>Ops Reviewer</th>
+                                <th>Comment / Note</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for req in my_leave_requests %}
+                            <tr>
+                                <td><span class="tag">{{ req.get_leave_type_display }}</span></td>
+                                <td>{{ req.start_date|date:"M d, Y" }} – {{ req.end_date|date:"M d, Y" }}</td>
+                                <td><strong>{{ req.days }}</strong></td>
+                                <td>
+                                    {% if req.status == "approved" %}
+                                        <span class="tag">Approved</span>
+                                    {% elif req.status == "rejected" %}
+                                        <span class="tag">Rejected</span>
+                                    {% elif req.status == "cancelled" %}
+                                        <span class="tag">Cancelled</span>
+                                    {% else %}
+                                        <span class="in-flight">{{ req.get_status_display }}</span>
+                                    {% endif %}
+                                </td>
+                                <td>{{ req.ops_reviewer.username|default:"—" }}</td>
+                                <td>{{ req.ops_note|default:req.agent_comment|default:"—" }}</td>
+                                <td>
+                                    {% if req.status == "pending" or req.status == "ops_approved" %}
+                                    <form method="post" action="{% url 'cancel_request' req.pk %}" style="display: inline;">
+                                        {% csrf_token %}
+                                        <button type="submit" class="btn-secondary">Cancel</button>
+                                    </form>
+                                    {% else %}
+                                    —
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <p class="empty-state">You haven't submitted any personal leave requests yet.</p>
+                {% endif %}
+            </section>
+        </div>
+
+        <!-- Tab 3: Pending Request (Pending Agent Leave Requests) -->
+        <div id="tab-pending-request" class="tl-tab-panel" role="tabpanel">
+            <section class="panel">
+                <div class="panel-header">
+                    <h2>Pending Agent Leave Requests</h2>
+                    <span class="subtext">Standard agent requests currently awaiting Operations Manager or Scheduler sign-off.</span>
+                </div>
+
+                {% if pending_requests %}
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Agent</th>
+                                <th>Leave Type</th>
+                                <th>Date Range</th>
+                                <th>Calendar Days</th>
+                                <th>Current Stage</th>
+                                <th>Submitted On</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for req in pending_requests %}
+                            <tr>
+                                <td><strong>{{ req.user.get_full_name|default:req.user.username }}</strong></td>
+                                <td><span class="tag">{{ req.get_leave_type_display }}</span></td>
+                                <td>{{ req.start_date|date:"M d, Y" }} – {{ req.end_date|date:"M d, Y" }}</td>
+                                <td><strong>{{ req.days }}</strong></td>
+                                <td><span class="in-flight">{{ req.get_status_display }}</span></td>
+                                <td>{{ req.created_at|date:"M d, Y" }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <p class="empty-state">No pending agent leave requests right now.</p>
+                {% endif %}
+            </section>
+        </div>
+
+        <!-- Tab 4: Approved Request (Approved Agent Leave Requests) -->
+        <div id="tab-approved-request" class="tl-tab-panel" role="tabpanel">
+            <section class="panel">
+                <div class="panel-header flex-between">
+                    <div>
+                        <h2>Approved Agent Leave Requests</h2>
+                        <span class="subtext">Includes both standard approved requests and manual TL/OM leave entries.</span>
+                    </div>
+                    <input type="search" id="tlSearch" placeholder="Filter by agent..." class="search-input">
+                </div>
+
+                {% if approved_requests %}
+                <div class="table-wrap">
+                    <table id="tlApprovedTable">
+                        <thead>
+                            <tr>
+                                <th>Agent</th>
+                                <th>Leave Type</th>
+                                <th>Date Range</th>
+                                <th>Calendar Days</th>
+                                <th>Recorded / Approved By</th>
+                                <th>Note</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for leave in approved_requests %}
+                            <tr class="tl-approved-row">
+                                <td><strong>{{ leave.user.get_full_name|default:leave.user.username }}</strong></td>
+                                <td><span class="tag">{{ leave.get_leave_type_display }}</span></td>
+                                <td>{{ leave.start_date|date:"M d, Y" }} – {{ leave.end_date|date:"M d, Y" }}</td>
+                                <td><strong>{{ leave.days }}</strong></td>
+                                <td>{{ leave.scheduler_reviewer.username|default:leave.ops_reviewer.username|default:"—" }}</td>
+                                <td>{{ leave.ops_note|default:leave.scheduler_note|default:"—" }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <p class="empty-state">No approved agent leave requests yet.</p>
+                {% endif %}
+            </section>
+        </div>
+
+        <!-- Tab 5: Agent List (Agent Accrued Leave Balances) -->
+        <div id="tab-agent-list" class="tl-tab-panel" role="tabpanel">
+            <section class="panel">
+                <div class="panel-header">
+                    <h2>Agent Accrued Leave Balances</h2>
+                    <span class="subtext">Available annual leave days.</span>
+                </div>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Agent</th>
+                                <th>Accrued Annual</th>
+                                <th>Used Annual</th>
+                                <th>Remaining Annual</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for item in agents_summary %}
+                            <tr>
+                                <td><strong>{{ item.user.get_full_name|default:item.user.username }}</strong></td>
+                                <td>{{ item.balances.annual_accrued }} day(s)</td>
+                                <td>{{ item.balances.annual_used }} day(s)</td>
+                                <td>
+                                    <span class="balance-pill {% if item.balances.annual_remaining <= 2 %}low{% endif %}">
+                                        {{ item.balances.annual_remaining }} day(s)
+                                    </span>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <script>
+        const searchInput = document.getElementById("tlSearch");
+        if (searchInput) {
+            searchInput.addEventListener("input", function (e) {
+                const term = e.target.value.toLowerCase();
+                document.querySelectorAll("#tlApprovedTable .tl-approved-row").forEach(row => {
+                    const name = row.cells[0].innerText.toLowerCase();
+                    row.style.display = name.includes(term) ? "" : "none";
+                });
+            });
+        }
+
+        (function () {
+          const buttons = document.querySelectorAll(".tl-tab-btn");
+          const panels = document.querySelectorAll(".tl-tab-panel");
+
+          function activateTab(tabName, updateHash = true) {
+            const targetPanel = document.getElementById("tab-" + tabName);
+            if (!targetPanel) return;
+
+            buttons.forEach((btn) => {
+              const isMatch = btn.dataset.tab === tabName;
+              btn.classList.toggle("is-active", isMatch);
+              btn.setAttribute("aria-selected", isMatch ? "true" : "false");
+            });
+
+            panels.forEach((panel) => {
+              panel.classList.toggle("is-active", panel.id === "tab-" + tabName);
+            });
+
+            if (updateHash && window.location.hash !== "#" + tabName) {
+              history.replaceState(null, "", "#" + tabName);
+            }
+          }
+
+          buttons.forEach((btn) => {
+            btn.addEventListener("click", () => activateTab(btn.dataset.tab));
+          });
+
+          const initialHash = window.location.hash.replace(/^#/, "");
+          if (["request-leave", "my-leave", "pending-request", "approved-request", "agent-list"].includes(initialHash)) {
+            activateTab(initialHash, false);
+          }
+        })();
+    </script>
+    <script>
+      (function () {
+        const bellBtn = document.getElementById("tlNotifBellBtn");
+        const dropdown = document.getElementById("tlNotifDropdown");
+        if (!bellBtn || !dropdown) return;
+
+        function setOpen(isOpen) {
+          dropdown.style.display = isOpen ? "block" : "none";
+          bellBtn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+        }
+
+        bellBtn.addEventListener("click", function (e) {
+          e.stopPropagation();
+          setOpen(dropdown.style.display === "none");
+        });
+
+        document.addEventListener("click", function (e) {
+          if (!dropdown.contains(e.target) && e.target !== bellBtn) {
+            setOpen(false);
+          }
+        });
+
+        document.addEventListener("keydown", function (e) {
+          if (e.key === "Escape") {
+            setOpen(false);
+          }
+        });
+      })();
+    </script>
+</body>
+</html>

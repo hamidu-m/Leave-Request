@@ -1,0 +1,408 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Scheduler — Final Leave Approval</title>
+    <link rel="stylesheet" href="{% static 'leave/css/approver.css' %}">
+    <style>
+      .sched-tabs-bar {
+        display: flex;
+        gap: 1.75rem;
+        border-bottom: 1px solid #e2e8f0;
+        margin: 1.25rem 0 1.25rem;
+        overflow-x: auto;
+      }
+
+      .sched-tab-btn {
+        position: relative;
+        background: none;
+        border: none;
+        padding: 0.75rem 0.25rem;
+        font-size: 0.95rem;
+        font-weight: 500;
+        color: #64748b;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: color 0.15s ease;
+      }
+
+      .sched-tab-btn:hover {
+        color: #0f172a;
+      }
+
+      .sched-tab-btn.is-active {
+        color: #1d4ed8;
+        font-weight: 600;
+      }
+
+      .sched-tab-btn.is-active::after {
+        content: "";
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: -1px;
+        height: 2.5px;
+        background: #1d4ed8;
+        border-radius: 2px 2px 0 0;
+      }
+
+      .sched-tab-panel {
+        display: none;
+      }
+
+      .sched-tab-panel.is-active {
+        display: block;
+      }
+
+      .topbar .btn-secondary {
+        background: transparent;
+        color: #ffffff;
+        border: 1px solid rgba(255, 255, 255, 0.55);
+        border-radius: 6px;
+        padding: 0.35rem 0.75rem;
+        font-size: 0.82rem;
+        font-weight: 500;
+        white-space: nowrap;
+        transition: background 0.15s ease, color 0.15s ease;
+      }
+
+      .topbar .btn-secondary:hover {
+        background: rgba(255, 255, 255, 0.14);
+      }
+
+      .notif-bell-btn {
+        position: relative;
+        width: 38px;
+        height: 38px;
+        border-radius: 10px;
+        border: 1px solid rgba(255, 255, 255, 0.24);
+        background: rgba(255, 255, 255, 0.14);
+        color: #ffffff;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        padding: 0;
+        transition: background 0.15s ease, border-color 0.15s ease;
+      }
+
+      .notif-bell-btn:hover {
+        background: rgba(255, 255, 255, 0.24);
+        border-color: rgba(255, 255, 255, 0.4);
+      }
+
+      .notif-bell-dot {
+        position: absolute;
+        top: 5px;
+        right: 5px;
+        width: 10px;
+        height: 10px;
+        border-radius: 999px;
+        background: #dc2626;
+        box-shadow: 0 0 0 2px rgb(30, 58, 138);
+      }
+    </style>
+</head>
+<body>
+    <header class="topbar">
+        <div class="brand">
+            <img class="company-logo" src="{% static 'leave/logo/ubiquity_logo_white.png' %}" alt="Ubiquity"
+                    onerror="this.style.display='none'; this.nextElementSibling.style.display='inline';">
+            <span class="company-name" style="display:none;">UBIQUITY</span>
+            <span class="role-badge">Layer 2 Final Approval</span>
+            <h1>Scheduler Dashboard</h1>
+        </div>
+        <div class="user-meta" style="position: relative; display: flex; align-items: center; gap: 0.75rem;">
+            {% if assigned_programs %}
+                <span class="tag">Programs: {{ assigned_programs|join:", " }}</span>
+            {% else %}
+                <span class="tag">Programs: All</span>
+            {% endif %}
+            <span>{{ profile.full_name|default:request.user.get_full_name|default:request.user.username }}</span>
+
+            <button type="button" id="schedNotifBellBtn" class="notif-bell-btn" aria-label="Notifications" aria-expanded="false" aria-controls="schedNotifDropdown">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"></path>
+                    <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+                </svg>
+                {% if unread_notifications_count > 0 %}
+                    <span id="schedNotifBadge" class="notif-bell-dot" aria-hidden="true"></span>
+                {% endif %}
+            </button>
+
+            <div id="schedNotifDropdown" style="display: none; position: absolute; right: 0; top: 120%; width: 340px; max-height: 360px; overflow-y: auto; background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 8px; box-shadow: 0 12px 28px rgba(0,0,0,0.22); z-index: 2000; text-align: left;">
+                <div style="display: flex; align-items: center; justify-content: space-between; padding: 0.65rem 0.85rem; border-bottom: 1px solid #e2e8f0; font-weight: 600; font-size: 0.9rem;">
+                    <span>Notifications{% if unread_notifications_count > 0 %} ({{ unread_notifications_count }}){% endif %}</span>
+                    {% if notifications %}
+                        <form method="post" action="{% url 'mark_all_notifications_read' %}" style="margin: 0;">
+                            {% csrf_token %}
+                            <input type="hidden" name="next" value="{{ request.path }}">
+                            <button type="submit" style="background: none; border: none; color: #2563eb; font-size: 0.78rem; font-weight: 600; cursor: pointer; padding: 0;">
+                                Mark all as read
+                            </button>
+                        </form>
+                    {% endif %}
+                </div>
+                <div class="notifications-panel">
+                    {% for n in notifications %}
+                    <div class="notification-item" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem; padding: 0.65rem 0.85rem; border-bottom: 1px solid #f1f5f9; font-size: 0.85rem;">
+                        <div style="flex: 1;">
+                            <div>{{ n.message }}</div>
+                            <div style="color: #64748b; font-size: 0.75rem; margin-top: 0.2rem;">{{ n.created_at|date:"M d, Y H:i" }}</div>
+                        </div>
+                        <form method="post" action="{% url 'mark_notification_read' n.pk %}" style="margin: 0; flex-shrink: 0;">
+                            {% csrf_token %}
+                            <input type="hidden" name="next" value="{{ request.path }}">
+                            <button type="submit" style="background: #e2e8f0; color: #0f172a; border: none; border-radius: 4px; padding: 0.2rem 0.45rem; font-size: 0.74rem; font-weight: 600; cursor: pointer;">Dismiss</button>
+                        </form>
+                    </div>
+                    {% empty %}
+                    <p class="empty-state" style="padding: 0.85rem; margin: 0;">No unread notifications.</p>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <a href="{% url 'change_password_with_questions' %}">Change password</a>
+            <form action="{% url 'logout' %}" method="post" class="logout-form">
+                {% csrf_token %}
+                <button type="submit" class="btn-logout">Sign out</button>
+            </form>
+        </div>
+    </header>
+
+    <main class="container">
+        {% if profile.must_change_password %}
+        <div class="alerts">
+            <div class="alert error">
+                Password change required: please <a href="{% url 'change_password_with_questions' %}" style="color: inherit; font-weight: 700;">set a new password and 3 security questions</a>. You will stay signed in once verified.
+            </div>
+        </div>
+        {% endif %}
+
+        {% if messages %}
+        <div class="alerts">
+            {% for message in messages %}
+                <div class="alert {{ message.tags }}">{{ message }}</div>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        <!-- KPI Summary Row -->
+        <section class="kpi-grid">
+            <div class="kpi-card highlight">
+                <span class="kpi-label">Awaiting Final Approval</span>
+                <strong class="kpi-value">{{ pending_final|length }}</strong>
+            </div>
+            <div class="kpi-card">
+                <span class="kpi-label">Confirmed Approved Leaves</span>
+                <strong class="kpi-value">{{ approved_leaves|length }}</strong>
+            </div>
+        </section>
+
+        <nav class="sched-tabs-bar" role="tablist" aria-label="Scheduler Dashboard Sections">
+            <button type="button" class="sched-tab-btn is-active" role="tab" aria-selected="true" data-tab="pending-final">
+                Pending Final Approval
+            </button>
+            <button type="button" class="sched-tab-btn" role="tab" aria-selected="false" data-tab="confirmed-leaves">
+                Confirmed &amp; Scheduled Leaves
+            </button>
+        </nav>
+
+        <!-- Tab 1: Layer 2 Queue: Forwarded by Operations Manager -->
+        <div id="tab-pending-final" class="sched-tab-panel is-active" role="tabpanel">
+            <section class="panel">
+                <div class="panel-header">
+                    <h2>Pending Final Approval (Stage 2)</h2>
+                    <span class="subtext">Requests already approved by an Operations Manager. Final approval deducts from the agent's balance.</span>
+                </div>
+
+                {% if pending_final %}
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Agent</th>
+                                <th>Leave Type</th>
+                                <th>Date Range</th>
+                                <th>Calendar Days</th>
+                                <th>Ops Approver</th>
+                                <th>Ops Note</th>
+                                <th>Final Decision</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for req in pending_final %}
+                            <tr>
+                                <td><strong>{{ req.user.get_full_name|default:req.user.username }}</strong></td>
+                                <td>
+                                    <span class="tag">{{ req.get_leave_type_display }}</span>
+                                    {% if req.agent_comment %}
+                                        <div class="subtext" style="margin-top: 0.25rem;">Agent note: {{ req.agent_comment }}</div>
+                                    {% endif %}
+                                </td>
+                                <td>{{ req.start_date|date:"M d, Y" }} – {{ req.end_date|date:"M d, Y" }}</td>
+                                <td><strong>{{ req.days }}</strong></td>
+                                <td>
+                                    {% if req.ops_reviewer %}
+                                        {{ req.ops_reviewer.get_full_name|default:req.ops_reviewer.username }}
+                                    {% else %}
+                                        —
+                                    {% endif %}
+                                </td>
+                                <td>{{ req.ops_note|default:"—" }}</td>
+                                <td>
+                                    <form method="post" action="{% url 'scheduler_review_leave' req.id %}" class="decision-form">
+                                        {% csrf_token %}
+                                        <input type="text" name="note" placeholder="Scheduler note..." class="note-input">
+                                        <button type="submit" name="action" value="approve" class="btn-approve">Final Approve</button>
+                                        <button type="submit" name="action" value="reject" class="btn-reject">Reject</button>
+                                    </form>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <p class="empty-state">No leave requests currently waiting for Scheduler final approval.</p>
+                {% endif %}
+            </section>
+        </div>
+
+        <!-- Tab 2: Confirmed & Scheduled Leaves -->
+        <div id="tab-confirmed-leaves" class="sched-tab-panel" role="tabpanel">
+            <section class="panel">
+                <div class="panel-header flex-between">
+                    <div>
+                        <h2>Confirmed &amp; Scheduled Leaves</h2>
+                        <span class="subtext">Leaves that have completed both Operations Manager and Scheduler approval.</span>
+                    </div>
+                    <input type="search" id="approvedSearch" placeholder="Filter by agent..." class="search-input">
+                </div>
+
+                {% if approved_leaves %}
+                <div class="table-wrap">
+                    <table id="approvedTable">
+                        <thead>
+                            <tr>
+                                <th>Agent</th>
+                                <th>Type</th>
+                                <th>Date Range</th>
+                                <th>Calendar Days</th>
+                                <th>Ops Approver</th>
+                                <th>Scheduler Approver</th>
+                                <th>Scheduler Note</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for leave in approved_leaves %}
+                            <tr class="approved-row">
+                                <td><strong>{{ leave.user.get_full_name|default:leave.user.username }}</strong></td>
+                                <td><span class="tag">{{ leave.get_leave_type_display }}</span></td>
+                                <td>{{ leave.start_date|date:"M d, Y" }} – {{ leave.end_date|date:"M d, Y" }}</td>
+                                <td>{{ leave.days }}</td>
+                                <td>
+                                    {% if leave.ops_reviewer %}
+                                        {{ leave.ops_reviewer.get_full_name|default:leave.ops_reviewer.username }}
+                                    {% else %}
+                                        —
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    {% if leave.scheduler_reviewer %}
+                                        {{ leave.scheduler_reviewer.get_full_name|default:leave.scheduler_reviewer.username }}
+                                    {% else %}
+                                        —
+                                    {% endif %}
+                                </td>
+                                <td>{{ leave.scheduler_note|default:"—" }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <p class="empty-state">No confirmed leaves recorded yet.</p>
+                {% endif %}
+            </section>
+        </div>
+    </main>
+
+    <script>
+        const searchInput = document.getElementById("approvedSearch");
+        if (searchInput) {
+            searchInput.addEventListener("input", function (e) {
+                const term = e.target.value.toLowerCase();
+                document.querySelectorAll("#approvedTable .approved-row").forEach(row => {
+                    const name = row.cells[0].innerText.toLowerCase();
+                    row.style.display = name.includes(term) ? "" : "none";
+                });
+            });
+        }
+
+        (function () {
+          const buttons = document.querySelectorAll(".sched-tab-btn");
+          const panels = document.querySelectorAll(".sched-tab-panel");
+
+          function activateTab(tabName, updateHash = true) {
+            const targetPanel = document.getElementById("tab-" + tabName);
+            if (!targetPanel) return;
+
+            buttons.forEach((btn) => {
+              const isMatch = btn.dataset.tab === tabName;
+              btn.classList.toggle("is-active", isMatch);
+              btn.setAttribute("aria-selected", isMatch ? "true" : "false");
+            });
+
+            panels.forEach((panel) => {
+              panel.classList.toggle("is-active", panel.id === "tab-" + tabName);
+            });
+
+            if (updateHash && window.location.hash !== "#" + tabName) {
+              history.replaceState(null, "", "#" + tabName);
+            }
+          }
+
+          buttons.forEach((btn) => {
+            btn.addEventListener("click", () => activateTab(btn.dataset.tab));
+          });
+
+          const initialHash = window.location.hash.replace(/^#/, "");
+          if (["pending-final", "confirmed-leaves"].includes(initialHash)) {
+            activateTab(initialHash, false);
+          }
+        })();
+    </script>
+    <script>
+      (function () {
+        const bellBtn = document.getElementById("schedNotifBellBtn");
+        const dropdown = document.getElementById("schedNotifDropdown");
+        if (!bellBtn || !dropdown) return;
+
+        function setOpen(isOpen) {
+          dropdown.style.display = isOpen ? "block" : "none";
+          bellBtn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+        }
+
+        bellBtn.addEventListener("click", function (e) {
+          e.stopPropagation();
+          setOpen(dropdown.style.display === "none");
+        });
+
+        document.addEventListener("click", function (e) {
+          if (!dropdown.contains(e.target) && e.target !== bellBtn) {
+            setOpen(false);
+          }
+        });
+
+        document.addEventListener("keydown", function (e) {
+          if (e.key === "Escape") {
+            setOpen(false);
+          }
+        });
+      })();
+    </script>
+</body>
+</html>

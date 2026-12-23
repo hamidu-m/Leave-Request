@@ -1,0 +1,91 @@
+from django.conf import settings
+from django.conf.urls.static import static
+from django.contrib.auth import views as auth_views
+from django.urls import path
+
+from . import views
+
+urlpatterns = [
+    # Core dashboards & router
+    path("", views.dashboard_router, name="dashboard_router"),
+    path("dashboard/", views.dashboard, name="dashboard"),
+    path("agent/dashboard/", views.agent_dashboard, name="agent_dashboard"),
+    path("staff/dashboard/", views.staff_dashboard, name="staff_dashboard"),
+    path("admin-portal/", views.admin_dashboard, name="admin_dashboard"),
+    path("team-leader/", views.team_leader_dashboard, name="tl_dashboard"),
+    path("ops/", views.ops_manager_dashboard, name="ops_dashboard"),
+    path("scheduler/", views.scheduler_dashboard, name="scheduler_dashboard"),
+
+    # Superuser RBAC
+    path("superuser/dashboard/", views.superuser_dashboard, name="superuser_dashboard"),
+    path("superuser/roles/create/", views.superuser_create_role, name="superuser_create_role"),
+    path(
+        "superuser/roles/<int:role_id>/permissions/",
+        views.superuser_update_role_permissions,
+        name="superuser_update_role_permissions",
+    ),
+    path(
+        "superuser/roles/<int:role_id>/delete/",
+        views.superuser_delete_role,
+        name="superuser_delete_role",
+    ),
+
+    # Leave requests & reviews
+    path("cancel/<int:pk>/", views.cancel_request, name="cancel_request"),
+    path("manual-leave/add/", views.add_manual_leave, name="add_manual_leave"),
+    path("leave/book-own/", views.book_own_leave, name="book_own_leave"),
+    path("tl/book-own-leave/", views.tl_book_own_leave, name="tl_book_own_leave"),
+    path("team-leader/book-leave/", views.tl_book_agent_leave, name="tl_book_agent_leave"),
+    path("leave/supervisor-review/<int:leave_id>/", views.supervisor_review_leave, name="supervisor_review_leave"),
+    path("ops/leave/<int:leave_id>/review/", views.ops_review_leave, name="ops_review_leave"),
+    path("scheduler/leave/<int:leave_id>/review/", views.scheduler_review_leave, name="scheduler_review_leave"),
+
+    # HR management & exports
+    path("hr/", views.hr_dashboard, name="hr_dashboard"),
+    path("hr/add-agent/", views.hr_add_single_agent, name="hr_add_single_agent"),
+    path("hr/bulk-upload/", views.hr_bulk_upload_agents, name="hr_bulk_upload_agents"),
+    path("hr/csv-template/", views.hr_download_csv_template, name="hr_download_csv_template"),
+    path("hr/agent/<int:profile_id>/edit/", views.hr_edit_agent, name="hr_edit_agent"),
+    path("hr/staff/add/", views.hr_add_staff, name="hr_add_staff"),
+    path("hr/staff/<int:profile_id>/edit/", views.hr_edit_staff, name="hr_edit_staff"),
+    path("hr/user/<int:user_id>/status/", views.hr_manage_user_status, name="hr_manage_user_status"),
+    path("hr/user/<int:user_id>/delete/", views.hr_delete_user, name="hr_delete_user"),
+    path(
+        "hr/users/<int:user_id>/reset-security-questions/",
+        views.hr_reset_security_questions,
+        name="hr_reset_security_questions",
+    ),
+    path("hr/assign-programs/", views.hr_assign_programs, name="hr_assign_programs"),
+    path("hr/assign-supervisor/", views.hr_assign_supervisor, name="hr_assign_supervisor"),
+    path("hr/supervisors/add/", views.hr_add_supervisor, name="hr_add_supervisor"),
+    path("hr/supervisors/<int:supervisor_id>/remove/", views.hr_remove_supervisor, name="hr_remove_supervisor"),
+    path("hr/audit-logs/export/", views.export_hr_audit_logs_csv, name="export_hr_audit_logs_csv"),
+    path("approved-leaves/export/", views.export_approved_leaves_csv, name="export_approved_leaves_csv"),
+
+    # Auth & password recovery
+    path("login/", views.ThrottledLoginView.as_view(), name="login"),
+    path("logout/", auth_views.LogoutView.as_view(), name="logout"),
+    path("register/", views.register, name="register"),
+    path("forgot-password/", views.forgot_password_view, name="forgot_password"),
+    path(
+        "password-change/",
+        views.ForcedPasswordChangeView.as_view(
+            template_name="leave/password_change_form.html",
+            success_url="/password-change/done/",
+        ),
+        name="password_change",
+    ),
+    path(
+        "password-change/done/",
+        auth_views.PasswordChangeDoneView.as_view(template_name="leave/password_change_done.html"),
+        name="password_change_done",
+    ),
+    path("password-change/questions/", views.change_password_with_questions, name="change_password_with_questions"),
+
+    # Notifications
+    path("notifications/<int:pk>/read/", views.mark_notification_read, name="mark_notification_read"),
+    path("notifications/read-all/", views.mark_notification_read, name="mark_all_notifications_read"),
+]
+
+if settings.DEBUG:
+    urlpatterns += static(settings.STATIC_URL, document_root=settings.STATIC_ROOT)

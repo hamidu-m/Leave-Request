@@ -1,0 +1,595 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ role_label|default:"Staff" }} — Leave Portal</title>
+    <link rel="stylesheet" href="{% static 'leave/css/approver.css' %}">
+    <style>
+      .staff-tabs-bar {
+        display: flex;
+        gap: 1.75rem;
+        border-bottom: 1px solid var(--border);
+        margin: 1.25rem 0;
+        overflow-x: auto;
+      }
+
+      .staff-tab-btn {
+        position: relative;
+        background: none;
+        border: none;
+        padding: 0.75rem 0.25rem;
+        font-size: 0.95rem;
+        font-weight: 500;
+        color: var(--muted);
+        cursor: pointer;
+        white-space: nowrap;
+        transition: color 0.15s ease;
+      }
+
+      .staff-tab-btn:hover {
+        color: var(--text);
+      }
+
+      .staff-tab-btn.is-active {
+        color: var(--primary);
+        font-weight: 600;
+      }
+
+      .staff-tab-btn.is-active::after {
+        content: "";
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: -1px;
+        height: 2.5px;
+        background: var(--primary);
+        border-radius: 2px 2px 0 0;
+      }
+
+      .staff-tab-panel {
+        display: none;
+      }
+
+      .staff-tab-panel.is-active {
+        display: block;
+      }
+
+      .supervisor-banner {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: center;
+        gap: 0.75rem;
+        background: var(--surface-subtle);
+        border: 1px solid var(--border);
+        border-left: 4px solid var(--primary);
+        border-radius: 8px;
+        padding: 0.85rem 1rem;
+        margin-bottom: 1.25rem;
+        font-size: 0.9rem;
+      }
+
+      .staff-form-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+        gap: 0.9rem;
+        align-items: end;
+      }
+
+      .staff-form-grid .field-full {
+        grid-column: 1 / -1;
+      }
+
+      .badge-status {
+        display: inline-block;
+        padding: 0.22rem 0.65rem;
+        border-radius: 999px;
+        font-size: 0.8rem;
+        font-weight: 600;
+      }
+
+      .badge-status.approved {
+        background: rgb(220, 252, 231);
+        color: rgb(21, 128, 61);
+      }
+
+      .badge-status.rejected {
+        background: rgb(254, 226, 226);
+        color: rgb(185, 28, 28);
+      }
+
+      .badge-status.cancelled {
+        background: rgb(226, 232, 240);
+        color: rgb(71, 85, 105);
+      }
+
+      .badge-status.pending {
+        background: rgb(254, 243, 199);
+        color: rgb(146, 64, 14);
+      }
+
+      .topbar .btn-export {
+        background: rgba(255, 255, 255, 0.14);
+        color: rgb(255, 255, 255);
+        border: 1px solid rgba(255, 255, 255, 0.45);
+        border-radius: 6px;
+        padding: 0.35rem 0.75rem;
+        font-size: 0.82rem;
+        font-weight: 500;
+        text-decoration: none;
+        white-space: nowrap;
+      }
+
+      .topbar .btn-export:hover {
+        background: rgba(255, 255, 255, 0.24);
+      }
+    </style>
+</head>
+<body>
+    <header class="topbar">
+        <div class="brand">
+            <img class="company-logo" src="{% static 'leave/logo/ubiquity_logo_white.png' %}" alt="Ubiquity"
+                 onerror="this.style.display='none'; this.nextElementSibling.style.display='inline';">
+            <span class="company-name" style="display:none;">UBIQUITY</span>
+            <span class="role-badge">{{ role_label|default:"Staff" }}</span>
+            <h1>Staff Leave Dashboard</h1>
+        </div>
+        <div class="user-meta" style="position: relative;">
+            {% if profile.assigned_programs %}
+                <span class="tag">Programs: {{ profile.assigned_programs|join:", " }}</span>
+            {% elif profile.program %}
+                <span class="tag">Program: {{ profile.program }}</span>
+            {% endif %}
+            <span>{{ profile.full_name|default:request.user.get_full_name|default:request.user.username }}</span>
+
+            {% if can_export_leaves or caps.export_approved_leaves or caps.export_reports or request.user.is_superuser %}
+                <a href="{% url 'export_approved_leaves_csv' %}" class="btn-export">Export Approved CSV</a>
+            {% endif %}
+
+            {% if caps.view_admin_dashboard or caps.approve_team_leave or caps.approve_ops_leave or caps.approve_scheduler_leave or caps.manage_agents or caps.manage_staff or caps.manage_hr_accounts or request.user.is_superuser %}
+                <a href="{% url 'admin_dashboard' %}" class="btn-export">Admin Portal</a>
+            {% endif %}
+
+            <button type="button" id="staffNotifBellBtn" class="notif-bell-btn" aria-label="Notifications" aria-expanded="false" aria-controls="staffNotifDropdown">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"></path>
+                    <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+                </svg>
+                {% if unread_notifications_count > 0 %}
+                    <span id="staffNotifBadge" class="notif-bell-dot" aria-hidden="true"></span>
+                {% endif %}
+            </button>
+
+            <div id="staffNotifDropdown" style="display: none; position: absolute; right: 0; top: 120%; width: 340px; max-height: 360px; overflow-y: auto; background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 8px; box-shadow: 0 12px 28px rgba(0,0,0,0.22); z-index: 2000; text-align: left;">
+                <div style="display: flex; align-items: center; justify-content: space-between; padding: 0.65rem 0.85rem; border-bottom: 1px solid #e2e8f0; font-weight: 600; font-size: 0.9rem;">
+                    <span>Notifications{% if unread_notifications_count > 0 %} ({{ unread_notifications_count }}){% endif %}</span>
+                    {% if notifications %}
+                        <form method="post" action="{% url 'mark_all_notifications_read' %}" style="margin: 0;">
+                            {% csrf_token %}
+                            <input type="hidden" name="next" value="{{ request.path }}">
+                            <button type="submit" style="background: none; border: none; color: #2563eb; font-size: 0.78rem; font-weight: 600; cursor: pointer; padding: 0;">
+                                Mark all as read
+                            </button>
+                        </form>
+                    {% endif %}
+                </div>
+                <div class="notifications-panel">
+                    {% for n in notifications %}
+                    <div class="notification-item" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem; padding: 0.65rem 0.85rem; border-bottom: 1px solid #f1f5f9; font-size: 0.85rem;">
+                        <div style="flex: 1;">
+                            <div>{{ n.message }}</div>
+                            <div style="color: #64748b; font-size: 0.75rem; margin-top: 0.2rem;">{{ n.created_at|date:"M d, Y H:i" }}</div>
+                        </div>
+                        <form method="post" action="{% url 'mark_notification_read' n.pk %}" style="margin: 0; flex-shrink: 0;">
+                            {% csrf_token %}
+                            <input type="hidden" name="next" value="{{ request.path }}">
+                            <button type="submit" style="background: #e2e8f0; color: #0f172a; border: none; border-radius: 4px; padding: 0.2rem 0.45rem; font-size: 0.74rem; font-weight: 600; cursor: pointer;">Dismiss</button>
+                        </form>
+                    </div>
+                    {% empty %}
+                    <p class="empty-state" style="padding: 0.85rem; margin: 0;">No unread notifications.</p>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <a href="{% url 'change_password_with_questions' %}">Change password</a>
+            <form action="{% url 'logout' %}" method="post" class="logout-form">
+                {% csrf_token %}
+                <button type="submit" class="btn-logout" style="white-space: nowrap;">Sign out</button>
+            </form>
+        </div>
+    </header>
+
+    <main class="container">
+        {% if profile.must_change_password %}
+        <div class="alerts">
+            <div class="alert error">
+                Password change required: please <a href="{% url 'change_password_with_questions' %}" style="color: inherit; font-weight: 700;">set a new password and 3 security questions</a>. You will stay signed in once verified.
+            </div>
+        </div>
+        {% endif %}
+
+        {% if messages %}
+        <div class="alerts">
+            {% for message in messages %}
+                <div class="alert {{ message.tags }}">{{ message }}</div>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        <section class="kpi-grid">
+            <div class="kpi-card highlight">
+                <span class="kpi-label">My Requests</span>
+                <strong class="kpi-value">{{ history|length }}</strong>
+            </div>
+            {% if can_supervise_leave or caps.approve_team_leave or caps.approve_ops_leave or caps.approve_scheduler_leave or request.user.is_superuser %}
+            <div class="kpi-card">
+                <span class="kpi-label">Pending Supervised Approvals</span>
+                <strong class="kpi-value">{{ pending_supervised|length }}</strong>
+            </div>
+            {% endif %}
+        </section>
+
+        <div class="supervisor-banner">
+            <div>
+                <strong>Welcome, {{ greeting_name }}.</strong>
+                <span class="muted">Role: {{ role_label|default:"Staff" }}</span>
+            </div>
+            <div>
+                <strong>Assigned Leave Supervisor:</strong>
+                {% if supervisor %}
+                    <span class="tag">{{ supervisor.get_full_name|default:supervisor.username }} (@{{ supervisor.username }})</span>
+                {% else %}
+                    <span class="badge-status pending">Not assigned yet</span>
+                {% endif %}
+            </div>
+        </div>
+
+        <nav class="staff-tabs-bar" role="tablist" aria-label="Staff Dashboard Sections">
+            {% if caps.book_own_leave or caps.view_own_balances or request.user.is_superuser %}
+            <button type="button" class="staff-tab-btn is-active" role="tab" aria-selected="true" data-tab="book-leave">
+                Book My Leave
+            </button>
+            {% endif %}
+            <button type="button" class="staff-tab-btn {% if not caps.book_own_leave and not caps.view_own_balances and not request.user.is_superuser %}is-active{% endif %}"
+                    role="tab"
+                    aria-selected="{% if not caps.book_own_leave and not caps.view_own_balances and not request.user.is_superuser %}true{% else %}false{% endif %}"
+                    data-tab="my-history">
+                My Leave History
+            </button>
+            {% if can_supervise_leave or caps.approve_team_leave or caps.approve_ops_leave or caps.approve_scheduler_leave or request.user.is_superuser %}
+            <button type="button" class="staff-tab-btn" role="tab" aria-selected="false" data-tab="supervised-approvals">
+                Supervised Approvals ({{ pending_supervised|length }})
+            </button>
+            {% endif %}
+        </nav>
+
+        <!-- Tab 1: Balances & Self-Booking Form -->
+        {% if caps.book_own_leave or caps.view_own_balances or request.user.is_superuser %}
+        <div id="tab-book-leave" class="staff-tab-panel is-active" role="tabpanel">
+            {% if caps.view_own_balances or caps.book_own_leave or request.user.is_superuser %}
+            <section class="panel">
+                <div class="panel-header">
+                    <h2>My Leave Balances</h2>
+                    <span class="subtext">Annual Leave is 21 days per cycle for staff; other categories follow fixed annual entitlements.</span>
+                </div>
+
+                {% if balances %}
+                <div class="my-leave-balances">
+                    {% for bal in balances %}
+                    <div class="my-leave-balance-card" data-leave-key="{{ bal.key|default:'' }}" data-leave-label="{{ bal.label }}" data-available="{{ bal.available }}">
+                        <div class="my-leave-balance-label">{{ bal.label }}</div>
+                        <div class="my-leave-balance-value">{{ bal.available }} day(s)</div>
+                        <div class="my-leave-balance-sub">Used: {{ bal.used }} day(s)</div>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% endif %}
+            </section>
+            {% endif %}
+
+            {% if caps.book_own_leave or request.user.is_superuser %}
+            <section class="panel">
+                <div class="panel-header">
+                    <h2>Request Personal Leave</h2>
+                    <span class="subtext">
+                        {% if supervisor %}
+                            Routed strictly to your assigned supervisor (@{{ supervisor.username }}) for approval — no Scheduler step required.
+                        {% else %}
+                            No supervisor is assigned yet. Contact HR or an administrator to assign your leave supervisor.
+                        {% endif %}
+                    </span>
+                </div>
+
+                <form method="post" action="{% url 'book_own_leave' %}" class="staff-form-grid">
+                    {% csrf_token %}
+                    <div class="field-group">
+                        <label for="{{ self_form.leave_type.id_for_label }}">Leave Category</label>
+                        {{ self_form.leave_type }}
+                    </div>
+                    <div class="field-group">
+                        <label for="{{ self_form.start_date.id_for_label }}">Start Date</label>
+                        {{ self_form.start_date }}
+                    </div>
+                    <div class="field-group">
+                        <label for="{{ self_form.end_date.id_for_label }}">End Date</label>
+                        {{ self_form.end_date }}
+                    </div>
+                    <div class="field-group field-full">
+                        <label for="{{ self_form.agent_comment.id_for_label }}">Comment (Optional)</label>
+                        {{ self_form.agent_comment }}
+                    </div>
+                    <div class="field-group field-action">
+                        <button type="submit" class="btn-approve">Submit Leave Request</button>
+                    </div>
+                </form>
+            </section>
+            {% endif %}
+        </div>
+        {% endif %}
+
+        <!-- Tab 2: My Leave History -->
+        <div id="tab-my-history" class="staff-tab-panel {% if not caps.book_own_leave and not caps.view_own_balances and not request.user.is_superuser %}is-active{% endif %}" role="tabpanel">
+            <section class="panel">
+                <div class="panel-header">
+                    <h2>My Leave History</h2>
+                    <span class="subtext">Track your submitted leave requests, supervisor decisions, and notes.</span>
+                </div>
+
+                {% if history %}
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Category</th>
+                                <th>Dates</th>
+                                <th>Days</th>
+                                <th>Status</th>
+                                <th>Reviewer</th>
+                                <th>Note / Comment</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for req in history %}
+                            <tr>
+                                <td><span class="tag">{{ req.get_leave_type_display }}</span></td>
+                                <td>{{ req.start_date|date:"M d, Y" }} – {{ req.end_date|date:"M d, Y" }}</td>
+                                <td><strong>{{ req.days }}</strong></td>
+                                <td>
+                                    {% if req.status == "approved" %}
+                                        <span class="badge-status approved">Approved</span>
+                                    {% elif req.status == "rejected" %}
+                                        <span class="badge-status rejected">Rejected</span>
+                                    {% elif req.status == "cancelled" %}
+                                        <span class="badge-status cancelled">Cancelled</span>
+                                    {% elif req.status == "ops_approved" %}
+                                        <span class="badge-status pending">Pending (Scheduler)</span>
+                                    {% elif supervisor %}
+                                        <span class="badge-status pending">Pending (Supervisor)</span>
+                                    {% else %}
+                                        <span class="badge-status pending">Pending (Ops Manager)</span>
+                                    {% endif %}
+                                </td>
+                                <td>{{ req.ops_reviewer.username|default:"—" }}</td>
+                                <td>{{ req.ops_note|default:req.agent_comment|default:"—" }}</td>
+                                <td>
+                                    {% if req.status == "pending" or req.status == "ops_approved" %}
+                                        {% if caps.cancel_own_leave or request.user.is_superuser %}
+                                        <form method="post" action="{% url 'cancel_request' req.pk %}" style="display:inline;">
+                                            {% csrf_token %}
+                                            <button type="submit" class="btn-secondary">Cancel</button>
+                                        </form>
+                                        {% else %}
+                                        —
+                                        {% endif %}
+                                    {% else %}
+                                    —
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <p class="empty-state">You have not submitted any leave requests yet.</p>
+                {% endif %}
+            </section>
+        </div>
+
+        <!-- Tab 3: Pending Leave Requests Assigned to Me as Supervisor -->
+        {% if can_supervise_leave or caps.approve_team_leave or caps.approve_ops_leave or caps.approve_scheduler_leave or request.user.is_superuser %}
+        <div id="tab-supervised-approvals" class="staff-tab-panel" role="tabpanel">
+            <section class="panel">
+                <div class="panel-header">
+                    <h2>Pending Leave Requests (Supervised by Me)</h2>
+                    <span class="subtext">Only requests where you are explicitly assigned as the user's leave supervisor appear here.</span>
+                </div>
+
+                {% if pending_supervised %}
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Staff Member</th>
+                                <th>Role</th>
+                                <th>Category</th>
+                                <th>Dates</th>
+                                <th>Days</th>
+                                <th>Comment</th>
+                                <th>Decision</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for req in pending_supervised %}
+                            <tr>
+                                <td><strong>{{ req.user.profile.full_name|default:req.user.get_full_name|default:req.user.username }}</strong></td>
+                                <td><span class="tag">{{ req.user.profile.role_obj.name|default:req.user.profile.get_role_display }}</span></td>
+                                <td>{{ req.get_leave_type_display }}</td>
+                                <td>{{ req.start_date|date:"M d, Y" }} – {{ req.end_date|date:"M d, Y" }}</td>
+                                <td><strong>{{ req.days }}</strong></td>
+                                <td>{{ req.agent_comment|default:"—" }}</td>
+                                <td>
+                                    <form method="post" action="{% url 'supervisor_review_leave' req.id %}" class="decision-form">
+                                        {% csrf_token %}
+                                        <input type="text" name="note" placeholder="Optional note" class="note-input">
+                                        <button type="submit" name="action" value="approve" class="btn-approve">Approve</button>
+                                        <button type="submit" name="action" value="reject" class="btn-reject">Reject</button>
+                                    </form>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <p class="empty-state">No pending leave requests assigned to you for supervision.</p>
+                {% endif %}
+            </section>
+        </div>
+        {% endif %}
+    </main>
+
+    <script>
+        (function () {
+          const buttons = Array.from(document.querySelectorAll(".staff-tab-btn"));
+          const panels = Array.from(document.querySelectorAll(".staff-tab-panel"));
+          if (!buttons.length || !panels.length) return;
+
+          const validTabs = buttons.map((btn) => btn.dataset.tab).filter(Boolean);
+
+          function activateTab(tabName, updateHash = true) {
+            const target = document.getElementById("tab-" + tabName);
+            if (!target) return;
+
+            buttons.forEach((btn) => {
+              const active = btn.dataset.tab === tabName;
+              btn.classList.toggle("is-active", active);
+              btn.setAttribute("aria-selected", active ? "true" : "false");
+            });
+
+            panels.forEach((panel) => {
+              panel.classList.toggle("is-active", panel.id === "tab-" + tabName);
+            });
+
+            if (updateHash && window.location.hash !== "#" + tabName) {
+              history.replaceState(null, "", "#" + tabName);
+            }
+          }
+
+          buttons.forEach((btn) => {
+            btn.addEventListener("click", () => activateTab(btn.dataset.tab));
+          });
+
+          const initialHash = window.location.hash.replace(/^#/, "");
+          if (validTabs.includes(initialHash)) {
+            activateTab(initialHash, false);
+          } else {
+            const activeBtn = buttons.find((btn) => btn.classList.contains("is-active")) || buttons[0];
+            if (activeBtn) {
+              activateTab(activeBtn.dataset.tab, false);
+            }
+          }
+        })();
+
+        (function () {
+          const bellBtn = document.getElementById("staffNotifBellBtn");
+          const dropdown = document.getElementById("staffNotifDropdown");
+          if (!bellBtn || !dropdown) return;
+
+          function setOpen(isOpen) {
+            dropdown.style.display = isOpen ? "block" : "none";
+            bellBtn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+          }
+
+          bellBtn.addEventListener("click", function (e) {
+            e.stopPropagation();
+            setOpen(dropdown.style.display === "none");
+          });
+
+          document.addEventListener("click", function (e) {
+            if (!dropdown.contains(e.target) && e.target !== bellBtn) {
+              setOpen(false);
+            }
+          });
+
+          document.addEventListener("keydown", function (e) {
+            if (e.key === "Escape") {
+              setOpen(false);
+            }
+          });
+        })();
+
+        (function () {
+          const leaveTypeEl = document.getElementById("{{ self_form.leave_type.id_for_label }}");
+          const startDateEl = document.getElementById("{{ self_form.start_date.id_for_label }}");
+          const endDateEl = document.getElementById("{{ self_form.end_date.id_for_label }}");
+          if (!leaveTypeEl || !startDateEl || !endDateEl) return;
+
+          let annualAvailable = Number("{{ annual_available|default:'' }}");
+          if (Number.isNaN(annualAvailable) || annualAvailable === 0) {
+            const annualCard = Array.from(document.querySelectorAll(".my-leave-balance-card")).find((card) => {
+              const key = (card.dataset.leaveKey || "").toLowerCase();
+              const label = (card.dataset.leaveLabel || "").toLowerCase();
+              return key === "annual" || label.includes("annual");
+            });
+            if (annualCard) {
+              annualAvailable = Number(annualCard.dataset.available || 0);
+            }
+          }
+
+          function parseISO(val) {
+            if (!val) return null;
+            const [y, m, d] = val.split("-").map(Number);
+            if (!y || !m || !d) return null;
+            return new Date(Date.UTC(y, m - 1, d));
+          }
+
+          function toISO(dateObj) {
+            return dateObj.toISOString().slice(0, 10);
+          }
+
+          function syncEndDateCap() {
+            const start = parseISO(startDateEl.value);
+            if (!start) {
+              endDateEl.removeAttribute("min");
+              endDateEl.removeAttribute("max");
+              return;
+            }
+
+            const minISO = toISO(start);
+            endDateEl.min = minISO;
+
+            if (leaveTypeEl.value === "annual") {
+              const maxDays = Math.max(0, Math.floor(Number.isNaN(annualAvailable) ? 0 : annualAvailable));
+              if (maxDays === 0) {
+                endDateEl.value = "";
+                endDateEl.max = minISO;
+                return;
+              }
+              const maxEnd = new Date(start.getTime() + (maxDays - 1) * 86400000);
+              const maxISO = toISO(maxEnd);
+              endDateEl.max = maxISO;
+
+              if (endDateEl.value && endDateEl.value > maxISO) {
+                endDateEl.value = maxISO;
+              }
+            } else {
+              endDateEl.removeAttribute("max");
+            }
+
+            if (endDateEl.value && endDateEl.value < minISO) {
+              endDateEl.value = minISO;
+            }
+          }
+
+          leaveTypeEl.addEventListener("change", syncEndDateCap);
+          startDateEl.addEventListener("change", syncEndDateCap);
+          syncEndDateCap();
+        })();
+    </script>
+</body>
+</html>
