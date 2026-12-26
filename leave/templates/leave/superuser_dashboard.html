@@ -42,6 +42,22 @@
         align-items: center;
         margin-bottom: 0.85rem;
       }
+      .audit-filter-form {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.45rem;
+        align-items: center;
+        margin: 0;
+      }
+      .audit-filter-control {
+        height: 34px;
+        padding: 0 0.6rem;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        background: #ffffff;
+        color: #0f172a;
+        font-size: 0.84rem;
+      }
       .perm-search {
         flex: 1 1 220px;
         padding: 0.45rem 0.7rem;
@@ -131,7 +147,7 @@
         </section>
 
         <div class="rbac-grid">
-            <!-- Left column: Role selector + Create Role -->
+            <!-- Left column: Role selector + Create Role + Create HR Head -->
             <div style="display: flex; flex-direction: column; gap: 1.25rem;">
                 <section class="panel">
                     <div class="panel-header">
@@ -186,6 +202,33 @@
                             <input type="text" id="id_role_desc" name="description" class="note-input" placeholder="Short summary">
                         </div>
                         <button type="submit" class="btn-primary-sm">Create Role</button>
+                    </form>
+                </section>
+
+                <section class="panel">
+                    <div class="panel-header">
+                        <h2>Create HR Head Account</h2>
+                        <span class="subtext">Provisions an <code>hr_head</code> account with forced first-login setup.</span>
+                    </div>
+                    <form method="post" action="{% url 'superuser_create_hr_head' %}" class="stack-form">
+                        {% csrf_token %}
+                        <div class="field-group">
+                            <label for="id_hr_head_username">Username</label>
+                            <input type="text" id="id_hr_head_username" name="username" required class="note-input" placeholder="e.g. ama.head">
+                        </div>
+                        <div class="field-group">
+                            <label for="id_hr_head_full_name">Full Name</label>
+                            <input type="text" id="id_hr_head_full_name" name="full_name" required class="note-input" placeholder="e.g. Ama Mensah">
+                        </div>
+                        <div class="field-group">
+                            <label for="id_hr_head_email">Email</label>
+                            <input type="email" id="id_hr_head_email" name="email" required class="note-input" placeholder="e.g. ama.head@company.com">
+                        </div>
+                        <div class="field-group">
+                            <label for="id_hr_head_hire_date">Hire Date</label>
+                            <input type="date" id="id_hr_head_hire_date" name="hire_date" value="{% now 'Y-m-d' %}" class="note-input">
+                        </div>
+                        <button type="submit" class="btn-primary-sm">Create HR Head</button>
                     </form>
                 </section>
             </div>
@@ -286,9 +329,27 @@
         </div>
 
         <!-- Audit Log -->
-        <section class="panel" style="margin-top: 1.25rem;">
-            <div class="panel-header">
+        <section id="audit" class="panel" style="margin-top: 1.25rem;">
+            <div class="panel-header flex-between">
                 <h2>Recent RBAC &amp; HR Audit Log</h2>
+                <form method="get" action="{% url 'superuser_dashboard' %}" class="audit-filter-form">
+                    {% if selected_role %}
+                        <input type="hidden" name="role_id" value="{{ selected_role.id }}">
+                    {% endif %}
+                    <select name="log_range" class="audit-filter-control" aria-label="Audit log time range">
+                        <option value="all" {% if log_range == "all" %}selected{% endif %}>All time</option>
+                        <option value="today" {% if log_range == "today" %}selected{% endif %}>Last 24 hours</option>
+                        <option value="week" {% if log_range == "week" %}selected{% endif %}>Last 7 days</option>
+                        <option value="month" {% if log_range == "month" %}selected{% endif %}>Last 30 days</option>
+                        <option value="quarter" {% if log_range == "quarter" %}selected{% endif %}>Last 90 days</option>
+                    </select>
+                    <input type="date" name="start_date" value="{{ log_start_date }}" class="audit-filter-control" aria-label="Start date">
+                    <input type="date" name="end_date" value="{{ log_end_date }}" class="audit-filter-control" aria-label="End date">
+                    <button type="submit" class="btn-ghost-sm">Filter</button>
+                    <a href="{% url 'superuser_dashboard' %}{% if selected_role %}?role_id={{ selected_role.id }}{% endif %}#audit"
+                       class="btn-ghost-sm"
+                       style="text-decoration: none;">Reset</a>
+                </form>
             </div>
             {% if audit_logs %}
             <div class="table-wrap">
@@ -315,6 +376,8 @@
                     </tbody>
                 </table>
             </div>
+            {% elif log_range != "all" or log_start_date or log_end_date %}
+            <p class="empty-state">No audit entries match the selected date range.</p>
             {% else %}
             <p class="empty-state">No audit entries yet.</p>
             {% endif %}

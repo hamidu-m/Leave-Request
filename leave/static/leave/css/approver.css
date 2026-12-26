@@ -9,15 +9,17 @@
     --success: rgb(22, 163, 74);           /* forestgreen */
     --warning: rgb(217, 119, 6);           /* amber */
     --danger: rgb(220, 38, 38);            /* crimson */
-    --nav-bg: rgb(30, 58, 138);
-    --nav-gradient: rgb(30, 58, 138);
+    --nav-bg: #0b0f17;
+    --nav-gradient: #0b0f17;
 }
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
 body { background: var(--bg); color: var(--text); }
 
 .topbar {
-    background: var(--nav-gradient);
+    background: var(--nav-bg);
+    background-color: var(--nav-bg);
+    background-image: none;
     color: rgb(255, 255, 255);
     padding: 1rem 2rem;
     display: flex;
@@ -358,5 +360,5 @@ th { background: var(--surface-subtle); color: var(--muted); font-weight: 600; f
     height: 10px;
     border-radius: 999px;
     background: var(--danger);
-    box-shadow: 0 0 0 2px rgb(30, 58, 138);
+    box-shadow: 0 0 0 2px var(--nav-bg);
 }

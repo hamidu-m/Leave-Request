@@ -92,9 +92,9 @@
                     <span class="subtext">Sections shown below are enabled by your assigned role permissions.</span>
                 </div>
                 <div>
-                    {% if profile.assigned_programs %}
-                        {% for p in profile.assigned_programs %}
-                            <span class="tag">{{ p }}</span>
+                    {% if profile.assigned_programs.exists %}
+                        {% for p in profile.assigned_programs.all %}
+                            <span class="tag">{{ p.name }}</span>
                         {% endfor %}
                     {% else %}
                         <span class="tag">All Programs</span>
@@ -157,7 +157,7 @@
                 <div class="module-card">
                     <div>
                         <h3>HR Audit Log</h3>
-                        <p class="subtext">Download full audit history for compliance review.</p>
+                        <p class="subtext">Download full audit history.</p>
                     </div>
                     <a href="{% url 'export_hr_audit_logs_csv' %}" class="tag module-link">&#11015; Export Audit Log</a>
                 </div>

@@ -9,8 +9,8 @@
   --text-muted: rgb(82, 113, 117);
   --text-on-accent: rgb(255, 255, 255);
 
-  --nav-bg: rgb(30, 58, 138);
-  --nav-gradient: rgb(30, 58, 138);
+  --nav-bg: #0b0f17;
+  --nav-gradient: #0b0f17;
   --nav-hover-bg: rgb(238, 242, 255);
   --nav-hover-text: rgb(15, 23, 42);
 
@@ -37,6 +37,9 @@
 
   --status-pending-bg: rgb(254, 243, 199);
   --status-pending-text: rgb(146, 64, 14);
+
+  --status-ops-bg: rgb(224, 231, 255);
+  --status-ops-text: rgb(55, 48, 163);
 
   --status-approved-bg: rgb(209, 250, 229);
   --status-approved-text: rgb(6, 95, 70);
@@ -75,9 +78,11 @@ body {
   padding: 0;
 }
 
-/* Navy Top Navbar Header */
+/* Top Navbar Header */
 .top-navbar {
   background: var(--nav-gradient);
+  background-color: var(--nav-bg);
+  background-image: none;
   color: var(--text-on-accent);
   width: 100%;
   padding: 16px 24px;
@@ -85,7 +90,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  box-shadow: 0 2px 10px rgba(30, 58, 138, 0.16);
+  box-shadow: 0 2px 10px rgba(11, 15, 23, 0.24);
 }
 
 .company-logo { height: 28px; width: auto; }
@@ -258,7 +263,7 @@ body {
 .btn-generate:hover { background-color: var(--primary-hover); }
 
 /* Leave history table */
-.table-wrap { overflow-x: auto; }
+.table-wrap { overflow-x: auto; overflow-y: visible; }
 .history-table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
 .history-table th, .history-table td { text-align: left; padding: 12px 20px; border-bottom: 1px solid var(--border-soft); white-space: nowrap; }
 .history-table th { color: var(--text-main); background: var(--bg-subtle); font-weight: 600; }
@@ -267,6 +272,7 @@ body {
 
 .badge { padding: 3px 10px; border-radius: 12px; font-size: 0.8rem; font-weight: 600; }
 .badge-pending { background: var(--status-pending-bg); color: var(--status-pending-text); }
+.badge-ops_approved { background: var(--status-ops-bg); color: var(--status-ops-text); }
 .badge-approved { background: var(--status-approved-bg); color: var(--status-approved-text); }
 .badge-rejected { background: var(--status-rejected-bg); color: var(--status-rejected-text); }
 .badge-cancelled { background: var(--status-cancelled-bg); color: var(--status-cancelled-text); }
@@ -290,30 +296,33 @@ body {
 
 .reject-note-wrap {
   position: relative;
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
   cursor: pointer;
 }
 
 .reject-note-tooltip {
   display: none;
   position: absolute;
-  left: 0;
-  top: 100%;
-  margin-top: 0.35rem;
-  z-index: 99;
-  min-width: 220px;
-  max-width: 300px;
-  padding: 0.5rem 0.65rem;
+  left: -140px;
+  top: -50px;
+  min-width: calc(100% + 16px);
+  width: max-content;
+  max-width: 340px;
+  z-index: 300;
+  padding: 0.55rem 0.7rem;
   border-radius: 6px;
   background: var(--tooltip-bg);
   color: var(--tooltip-text);
   font-size: 0.8rem;
-  line-height: 1.35;
-  box-shadow: 0 6px 18px rgba(15, 76, 92, 0.22);
+  line-height: 1.4;
+  box-shadow: 0 8px 20px rgba(15, 76, 92, 0.24);
   white-space: normal;
+  pointer-events: none;
 }
 
-.reject-note-wrap:hover .reject-note-tooltip {
+.reject-note-wrap:hover .reject-note-tooltip,
+.reject-note-wrap:focus-within .reject-note-tooltip {
   display: block;
 }
 
@@ -331,34 +340,8 @@ body {
   color: rgb(203, 213, 225);
 }
 
-.notif-bell-btn {
-  position: relative;
-  width: 38px;
-  height: 38px;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  background: rgba(255, 255, 255, 0.12);
+.topbar {
+  background: var(--nav-bg);
+  background-color: var(--nav-bg);
   color: #ffffff;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  padding: 0;
-  transition: background 0.15s ease, border-color 0.15s ease;
-}
-
-.notif-bell-btn:hover {
-  background: rgba(255, 255, 255, 0.22);
-  border-color: rgba(255, 255, 255, 0.38);
-}
-
-.notif-bell-dot {
-  position: absolute;
-  top: 5px;
-  right: 5px;
-  width: 10px;
-  height: 10px;
-  border-radius: 999px;
-  background: #dc2626;
-  box-shadow: 0 0 0 2px rgb(30, 58, 138);
 }

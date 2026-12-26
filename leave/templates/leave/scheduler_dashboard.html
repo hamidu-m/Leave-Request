@@ -56,6 +56,17 @@
         display: block;
       }
 
+      .attachment-link {
+        color: #1d4ed8;
+        font-weight: 500;
+        text-decoration: none;
+        white-space: nowrap;
+      }
+
+      .attachment-link:hover {
+        text-decoration: underline;
+      }
+
       .topbar .btn-secondary {
         background: transparent;
         color: #ffffff;
@@ -227,6 +238,7 @@
                                 <th>Leave Type</th>
                                 <th>Date Range</th>
                                 <th>Calendar Days</th>
+                                <th>Attachment</th>
                                 <th>Ops Approver</th>
                                 <th>Ops Note</th>
                                 <th>Final Decision</th>
@@ -244,6 +256,15 @@
                                 </td>
                                 <td>{{ req.start_date|date:"M d, Y" }} – {{ req.end_date|date:"M d, Y" }}</td>
                                 <td><strong>{{ req.days }}</strong></td>
+                                <td>
+                                    {% if req.attachment %}
+                                        <a href="{% url 'download_leave_attachment' req.pk %}" class="attachment-link" target="_blank" rel="noopener">
+                                            {{ req.attachment.original_name|default:"View file" }}
+                                        </a>
+                                    {% else %}
+                                        —
+                                    {% endif %}
+                                </td>
                                 <td>
                                     {% if req.ops_reviewer %}
                                         {{ req.ops_reviewer.get_full_name|default:req.ops_reviewer.username }}
@@ -291,6 +312,7 @@
                                 <th>Type</th>
                                 <th>Date Range</th>
                                 <th>Calendar Days</th>
+                                <th>Attachment</th>
                                 <th>Ops Approver</th>
                                 <th>Scheduler Approver</th>
                                 <th>Scheduler Note</th>
@@ -303,6 +325,15 @@
                                 <td><span class="tag">{{ leave.get_leave_type_display }}</span></td>
                                 <td>{{ leave.start_date|date:"M d, Y" }} – {{ leave.end_date|date:"M d, Y" }}</td>
                                 <td>{{ leave.days }}</td>
+                                <td>
+                                    {% if leave.attachment %}
+                                        <a href="{% url 'download_leave_attachment' leave.pk %}" class="attachment-link" target="_blank" rel="noopener">
+                                            {{ leave.attachment.original_name|default:"View file" }}
+                                        </a>
+                                    {% else %}
+                                        —
+                                    {% endif %}
+                                </td>
                                 <td>
                                     {% if leave.ops_reviewer %}
                                         {{ leave.ops_reviewer.get_full_name|default:leave.ops_reviewer.username }}
