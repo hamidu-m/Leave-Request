@@ -1,8 +1,10 @@
+import tempfile
 from datetime import date, timedelta
 
 from django.contrib.auth.models import User
 from django.core.cache import cache
-from django.test import TestCase
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from .forms import LeaveRequestForm
@@ -10,11 +12,15 @@ from .leave_logic import balances_for, count_calendar_days
 from .models import (
     HRAuditLog,
     LeaveRequest,
+    LeaveRequestAttachment,
     Notification,
+    Permission,
     Profile,
     Role,
+    RolePermission,
     UserSecurityQuestions,
 )
+from .permissions import ATTACH_LEAVE_FILES_PERMISSION, invalidate_role_permissions_cache
 
 
 def _next_weekend_range():
@@ -27,10 +33,44 @@ def _next_weekend_range():
     return sat, sat + timedelta(days=1)
 
 
+def _ensure_role(role_slug: str) -> Role:
+    role = Role.objects.filter(slug__iexact=role_slug).first()
+    if not role:
+        role = Role.objects.create(
+            name=role_slug.replace("_", " ").title(),
+            slug=role_slug,
+            dashboard_tier=Role.DashboardTier.AGENT if role_slug == "agent" else Role.DashboardTier.ADMIN,
+            dashboard_url_name="agent_dashboard" if role_slug == "agent" else "admin_dashboard",
+            is_active=True,
+        )
+    return role
+
+
+def _grant_permission(role_slug: str, codename: str, label: str | None = None):
+    role = _ensure_role(role_slug)
+    perm, _ = Permission.objects.get_or_create(
+        codename=codename,
+        defaults={"label": label or codename.replace("_", " ").title(), "category": "leave"},
+    )
+    RolePermission.objects.get_or_create(role=role, permission=perm, defaults={"program_scoped": False})
+    invalidate_role_permissions_cache(role.slug)
+    cache.clear()
+    return role
+
+
 class BaseDeskEscapeTestCase(TestCase):
     def setUp(self):
         super().setUp()
         cache.clear()
+
+    def assertRedirectsToTab(self, response, url_name, tab=None, query=""):
+        self.assertIn(response.status_code, (301, 302))
+        expected = reverse(url_name)
+        if query:
+            expected = f"{expected}?{query.lstrip('?')}"
+        if tab:
+            expected = f"{expected}#{tab.lstrip('#')}"
+        self.assertEqual(response["Location"], expected)
 
     def make_user(
         self,
@@ -195,20 +235,19 @@ class SecurityQuestionsAuthTests(BaseDeskEscapeTestCase):
         self.assertEqual(resp.status_code, 429)
         self.assertIn("Too many failed password attempts", resp.content.decode("utf-8"))
 
-        # Valid credentials should still be blocked during the 5-minute lockout
         blocked_resp = self.client.post(
             login_url,
             {"username": "agent.throttle", "password": "Password!2027"},
         )
         self.assertEqual(blocked_resp.status_code, 429)
 
-       # After lockout expires/clears, valid login succeeds and resets failures
         cache.clear()
         ok_resp = self.client.post(
             f"{login_url}?next={reverse('agent_dashboard')}",
             {"username": "agent.throttle", "password": "Password!2027"},
         )
         self.assertRedirects(ok_resp, reverse("agent_dashboard"))
+
 
 class WeekendLeaveAndBalanceTests(BaseDeskEscapeTestCase):
     def test_weekend_leave_allowed_in_agent_form_and_view(self):
@@ -223,7 +262,7 @@ class WeekendLeaveAndBalanceTests(BaseDeskEscapeTestCase):
         resp = self.client.post(
             reverse("agent_dashboard"),
             {
-                "leave_type": "bereavement",  # NOTICE_EXEMPT
+                "leave_type": "bereavement",
                 "start_date": sat.isoformat(),
                 "end_date": sun.isoformat(),
                 "agent_comment": "Weekend bereavement",
@@ -257,7 +296,7 @@ class WeekendLeaveAndBalanceTests(BaseDeskEscapeTestCase):
                 "agent_comment": "Booked on weekend",
             },
         )
-        self.assertRedirects(resp, reverse("tl_dashboard"))
+        self.assertRedirectsToTab(resp, "tl_dashboard", tab="booking")
 
         req = LeaveRequest.objects.get(user=agent)
         self.assertEqual(req.days, 2)
@@ -346,8 +385,7 @@ class TwoStageApprovalWorkflowTests(BaseDeskEscapeTestCase):
         self.client.login(username="agent.flow", password="Password!2027")
         cancel_resp = self.client.post(reverse("cancel_request", args=[req.pk]))
         self.assertRedirects(cancel_resp, reverse("agent_dashboard"))
-        req.refresh_from_db()
-        self.assertEqual(req.status, "cancelled")
+        self.assertFalse(LeaveRequest.objects.filter(pk=req.pk).exists())
 
         req2 = LeaveRequest.objects.create(
             user=agent,
@@ -363,20 +401,92 @@ class TwoStageApprovalWorkflowTests(BaseDeskEscapeTestCase):
             reverse("ops_review_leave", args=[req2.pk]),
             {"action": "approve", "note": "Coverage OK"},
         )
-        self.assertRedirects(ops_resp, reverse("ops_dashboard"))
+        self.assertRedirectsToTab(ops_resp, "ops_dashboard", tab="pending")
         req2.refresh_from_db()
         self.assertEqual(req2.status, "ops_approved")
         self.assertEqual(req2.ops_reviewer, ops)
+
+        self.client.login(username="agent.flow", password="Password!2027")
+        blocked_cancel = self.client.post(reverse("cancel_request", args=[req2.pk]))
+        self.assertRedirects(blocked_cancel, reverse("agent_dashboard"))
+        req2.refresh_from_db()
+        self.assertEqual(req2.status, "ops_approved")
 
         self.client.login(username="sched.flow", password="Password!2027")
         sched_resp = self.client.post(
             reverse("scheduler_review_leave", args=[req2.pk]),
             {"action": "approve", "note": "Roster updated"},
         )
-        self.assertRedirects(sched_resp, reverse("scheduler_dashboard"))
+        self.assertRedirectsToTab(sched_resp, "scheduler_dashboard", tab="pending")
         req2.refresh_from_db()
         self.assertEqual(req2.status, "approved")
         self.assertEqual(req2.scheduler_reviewer, sched)
+
+    def test_ops_manager_and_scheduler_cannot_cancel_own_leave_request(self):
+        start = date.today() + timedelta(days=20)
+        for username, role in (("ops.cancel", "ops_manager"), ("sched.cancel", "scheduler")):
+            user, _ = self.make_user(username, role=role)
+            req = LeaveRequest.objects.create(
+                user=user,
+                leave_type="annual",
+                start_date=start,
+                end_date=start + timedelta(days=1),
+                days=2,
+                status="pending",
+            )
+            self.client.login(username=username, password="Password!2027")
+            resp = self.client.post(reverse("cancel_request", args=[req.pk]))
+            self.assertEqual(resp.status_code, 403)
+            self.assertTrue(LeaveRequest.objects.filter(pk=req.pk).exists())
+            self.client.logout()
+
+    def test_custom_rbac_user_with_book_permission_can_cancel_pending_only(self):
+        custom_role = Role.objects.create(
+            name="Field Lead",
+            slug="field_lead",
+            dashboard_tier=Role.DashboardTier.ADMIN,
+            dashboard_url_name="admin_dashboard",
+            annual_cap_days=21.0,
+            is_active=True,
+        )
+        for codename, label in (
+            ("book_own_leave", "Book own leave"),
+            ("view_admin_dashboard", "View admin dashboard"),
+        ):
+            perm, _ = Permission.objects.get_or_create(
+                codename=codename,
+                defaults={"label": label, "description": label},
+            )
+            RolePermission.objects.get_or_create(role=custom_role, permission=perm)
+
+        user, _ = self.make_user("field.lead", role="field_lead")
+        start = date.today() + timedelta(days=20)
+        pending_req = LeaveRequest.objects.create(
+            user=user,
+            leave_type="annual",
+            start_date=start,
+            end_date=start + timedelta(days=1),
+            days=2,
+            status="pending",
+        )
+        approved_req = LeaveRequest.objects.create(
+            user=user,
+            leave_type="annual",
+            start_date=start + timedelta(days=10),
+            end_date=start + timedelta(days=11),
+            days=2,
+            status="ops_approved",
+        )
+
+        self.client.login(username="field.lead", password="Password!2027")
+        cancel_resp = self.client.post(reverse("cancel_request", args=[pending_req.pk]))
+        self.assertRedirects(cancel_resp, reverse("admin_dashboard"))
+        self.assertFalse(LeaveRequest.objects.filter(pk=pending_req.pk).exists())
+
+        blocked_resp = self.client.post(reverse("cancel_request", args=[approved_req.pk]))
+        self.assertRedirects(blocked_resp, reverse("admin_dashboard"))
+        approved_req.refresh_from_db()
+        self.assertEqual(approved_req.status, "ops_approved")
 
 
 class RBACAndDashboardIsolationTests(BaseDeskEscapeTestCase):
@@ -428,44 +538,36 @@ class RBACAndDashboardIsolationTests(BaseDeskEscapeTestCase):
             is_active=True,
         )
 
-        # Protected system role cannot be deleted
-        agent_role, _ = Role.objects.get_or_create(
-            slug="agent",
-            defaults={
-                "name": "Agent",
-                "dashboard_tier": Role.DashboardTier.AGENT,
-                "dashboard_url_name": "agent_dashboard",
-                "annual_cap_days": 18.0,
-                "is_active": True,
-            },
-        )
+        agent_role = _ensure_role("agent")
         protected_resp = self.client.post(reverse("superuser_delete_role", args=[agent_role.pk]))
-        self.assertRedirects(
+        self.assertRedirectsToTab(
             protected_resp,
-            f"{reverse('superuser_dashboard')}?role_id={agent_role.pk}",
+            "superuser_dashboard",
+            tab="roles",
+            query=f"role_id={agent_role.pk}",
         )
         self.assertTrue(Role.objects.filter(pk=agent_role.pk).exists())
 
-        # Role in use by a profile cannot be deleted
         assigned_user, _ = self.make_user("analyst.one", role="agent")
         assigned_user.profile.role_obj = custom_role
         assigned_user.profile.role = custom_role.slug
         assigned_user.profile.save(update_fields=["role_obj", "role"])
 
         in_use_resp = self.client.post(reverse("superuser_delete_role", args=[custom_role.pk]))
-        self.assertRedirects(
+        self.assertRedirectsToTab(
             in_use_resp,
-            f"{reverse('superuser_dashboard')}?role_id={custom_role.pk}",
+            "superuser_dashboard",
+            tab="roles",
+            query=f"role_id={custom_role.pk}",
         )
         self.assertTrue(Role.objects.filter(pk=custom_role.pk).exists())
 
-        # Unused custom role can be deleted
         assigned_user.profile.role_obj = agent_role
         assigned_user.profile.role = "agent"
         assigned_user.profile.save(update_fields=["role_obj", "role"])
 
         del_resp = self.client.post(reverse("superuser_delete_role", args=[custom_role.pk]))
-        self.assertRedirects(del_resp, reverse("superuser_dashboard"))
+        self.assertRedirectsToTab(del_resp, "superuser_dashboard", tab="roles")
         self.assertFalse(Role.objects.filter(pk=custom_role.pk).exists())
 
 
@@ -490,7 +592,7 @@ class HRActionsAndNotificationsTests(BaseDeskEscapeTestCase):
                 "hire_date": date.today().isoformat(),
             },
         )
-        self.assertRedirects(dup_resp, reverse("hr_dashboard"))
+        self.assertRedirectsToTab(dup_resp, "hr_dashboard", tab="agent-list")
         target_user.refresh_from_db()
         self.assertEqual(target_user.email, "old@ubiquity.example")
 
@@ -504,7 +606,7 @@ class HRActionsAndNotificationsTests(BaseDeskEscapeTestCase):
                 "hire_date": date.today().isoformat(),
             },
         )
-        self.assertRedirects(ok_resp, reverse("hr_dashboard"))
+        self.assertRedirectsToTab(ok_resp, "hr_dashboard", tab="agent-list")
         target_user.refresh_from_db()
         self.assertEqual(target_user.email, "new.target@ubiquity.example")
         self.assertTrue(
@@ -542,3 +644,154 @@ class HRActionsAndNotificationsTests(BaseDeskEscapeTestCase):
         self.assertRedirects(resp2, reverse("agent_dashboard"))
         n2.refresh_from_db()
         self.assertTrue(n2.is_read)
+
+
+class LeaveRequestAttachmentTests(BaseDeskEscapeTestCase):
+    def setUp(self):
+        super().setUp()
+        self._media_dir = tempfile.TemporaryDirectory()
+        self._media_override = override_settings(MEDIA_ROOT=self._media_dir.name)
+        self._media_override.enable()
+
+    def tearDown(self):
+        self._media_override.disable()
+        self._media_dir.cleanup()
+        super().tearDown()
+
+    def _weekend_payload(self, **overrides):
+        sat, sun = _next_weekend_range()
+        payload = {
+            "leave_type": "bereavement",
+            "start_date": sat.isoformat(),
+            "end_date": sun.isoformat(),
+            "agent_comment": "Supporting doc test",
+        }
+        payload.update(overrides)
+        return payload
+
+    def test_valid_single_attachment_uploads_and_shows_in_history(self):
+        _grant_permission("agent", ATTACH_LEAVE_FILES_PERMISSION, "Attach leave files")
+        agent, _ = self.make_user("agent.attach.ok", hire_days_ago=30)
+        self.client.login(username="agent.attach.ok", password="Password!2027")
+
+        upload = SimpleUploadedFile(
+            "doctor_note.pdf", b"%PDF-1.4 test content", content_type="application/pdf"
+        )
+        resp = self.client.post(
+            reverse("agent_dashboard"),
+            self._weekend_payload(attachment=upload),
+        )
+        self.assertRedirects(resp, reverse("agent_dashboard"))
+
+        req = LeaveRequest.objects.get(user=agent)
+        att = LeaveRequestAttachment.objects.get(leave_request=req)
+        self.assertEqual(att.original_name, "doctor_note.pdf")
+        self.assertEqual(att.content_type, "application/pdf")
+        self.assertEqual(att.file_size, len(b"%PDF-1.4 test content"))
+
+        history_resp = self.client.get(reverse("agent_dashboard"))
+        self.assertContains(history_resp, reverse("download_leave_attachment", args=[req.pk]))
+
+    def test_optional_booking_without_attachment_still_succeeds(self):
+        _grant_permission("agent", ATTACH_LEAVE_FILES_PERMISSION, "Attach leave files")
+        agent, _ = self.make_user("agent.nofile", hire_days_ago=30)
+        self.client.login(username="agent.nofile", password="Password!2027")
+
+        resp = self.client.post(reverse("agent_dashboard"), self._weekend_payload())
+        self.assertRedirects(resp, reverse("agent_dashboard"))
+
+        req = LeaveRequest.objects.get(user=agent)
+        self.assertFalse(LeaveRequestAttachment.objects.filter(leave_request=req).exists())
+
+    def test_rejects_disallowed_extension_and_oversized_file(self):
+        _grant_permission("agent", ATTACH_LEAVE_FILES_PERMISSION, "Attach leave files")
+        agent, _ = self.make_user("agent.badfile", hire_days_ago=30)
+        self.client.login(username="agent.badfile", password="Password!2027")
+
+        bad_ext = SimpleUploadedFile("script.txt", b"hello", content_type="text/plain")
+        resp_ext = self.client.post(
+            reverse("agent_dashboard"), self._weekend_payload(attachment=bad_ext)
+        )
+        self.assertEqual(resp_ext.status_code, 200)
+        self.assertFalse(LeaveRequest.objects.filter(user=agent).exists())
+
+        oversized = SimpleUploadedFile(
+            "huge.png",
+            b"x" * (10 * 1024 * 1024 + 1),
+            content_type="image/png",
+        )
+        resp_size = self.client.post(
+            reverse("agent_dashboard"), self._weekend_payload(attachment=oversized)
+        )
+        self.assertEqual(resp_size.status_code, 200)
+        self.assertFalse(LeaveRequest.objects.filter(user=agent).exists())
+
+    def test_user_without_permission_cannot_attach_file(self):
+        agent_role = _ensure_role("agent")
+        RolePermission.objects.filter(
+            role=agent_role, permission__codename=ATTACH_LEAVE_FILES_PERMISSION
+        ).delete()
+        invalidate_role_permissions_cache("agent")
+        cache.clear()
+
+        agent, profile = self.make_user("agent.noperm", role="agent", hire_days_ago=30)
+        if profile.role_obj_id != agent_role.id:
+            profile.role_obj = agent_role
+            profile.save(update_fields=["role_obj"])
+
+        self.assertFalse(
+            RolePermission.objects.filter(
+                role=agent_role, permission__codename=ATTACH_LEAVE_FILES_PERMISSION
+            ).exists()
+        )
+        self.client.login(username="agent.noperm", password="Password!2027")
+
+        upload = SimpleUploadedFile("scan.jpg", b"\xff\xd8\xff\xd9", content_type="image/jpeg")
+        resp = self.client.post(
+            reverse("agent_dashboard"), self._weekend_payload(attachment=upload)
+        )
+        self.assertIn(resp.status_code, (200, 302))
+        if resp.status_code == 302:
+            self.assertRedirects(resp, reverse("agent_dashboard"))
+        self.assertFalse(
+            LeaveRequestAttachment.objects.filter(leave_request__user=agent).exists()
+        )
+
+    def test_download_permissions_and_cancel_cleanup(self):
+        _grant_permission("agent", ATTACH_LEAVE_FILES_PERMISSION, "Attach leave files")
+        owner, _ = self.make_user("agent.owner", program="Customer Care", hire_days_ago=30)
+        other, _ = self.make_user("agent.other", program="Customer Care", hire_days_ago=30)
+        ops, _ = self.make_user("ops.viewer", role="ops_manager", programs="Customer Care")
+
+        sat, sun = _next_weekend_range()
+        req = LeaveRequest.objects.create(
+            user=owner,
+            leave_type="bereavement",
+            start_date=sat,
+            end_date=sun,
+            days=2,
+            status="pending",
+        )
+        upload = SimpleUploadedFile("note.png", b"\x89PNG\r\n\x1a\n", content_type="image/png")
+        att = LeaveRequestAttachment.objects.create(
+            leave_request=req, uploaded_by=owner, file=upload
+        )
+        stored_name = att.file.name
+
+        url = reverse("download_leave_attachment", args=[req.pk])
+
+        self.client.login(username="agent.other", password="Password!2027")
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.client.logout()
+
+        self.client.login(username="ops.viewer", password="Password!2027")
+        dl_resp = self.client.get(url)
+        self.assertEqual(dl_resp.status_code, 200)
+        dl_resp.close()
+        self.client.logout()
+
+        self.client.login(username="agent.owner", password="Password!2027")
+        cancel_resp = self.client.post(reverse("cancel_request", args=[req.pk]))
+        self.assertRedirects(cancel_resp, reverse("agent_dashboard"))
+        self.assertFalse(LeaveRequestAttachment.objects.filter(pk=att.pk).exists())
+        self.assertFalse(att.file.storage.exists(stored_name))

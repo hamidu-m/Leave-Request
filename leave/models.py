@@ -1,3 +1,5 @@
+import os
+
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
 from django.core.exceptions import ValidationError
@@ -5,6 +7,14 @@ from django.db import models
 from django.utils import timezone
 
 from .leave_logic import LEAVE_LABELS
+
+MAX_LEAVE_ATTACHMENT_BYTES = 10 * 1024 * 1024
+ALLOWED_LEAVE_ATTACHMENT_EXTENSIONS = {".jpg", ".jpeg", ".png", ".pdf"}
+ALLOWED_LEAVE_ATTACHMENT_CONTENT_TYPES = {
+    "image/jpeg",
+    "image/png",
+    "application/pdf",
+}
 
 SECURITY_QUESTION_CHOICES = [
     ("first_school", "What was the name of your first school?"),
@@ -14,6 +24,48 @@ SECURITY_QUESTION_CHOICES = [
     ("favorite_teacher", "Who was your favorite teacher?"),
     ("first_job", "What was your first job or internship title?"),
 ]
+
+
+def validate_leave_attachment_file(file_obj) -> None:
+    if not file_obj:
+        return
+
+    original_name = getattr(file_obj, "name", "") or ""
+    ext = os.path.splitext(original_name)[1].lower()
+    if ext not in ALLOWED_LEAVE_ATTACHMENT_EXTENSIONS:
+        raise ValidationError(
+            "Unsupported file type. Only .jpg, .jpeg, .png, and .pdf files are allowed."
+        )
+
+    size = getattr(file_obj, "size", None)
+    if size is not None and size > MAX_LEAVE_ATTACHMENT_BYTES:
+        raise ValidationError("Attachment size must not exceed 10 MB.")
+
+    content_type = (getattr(file_obj, "content_type", "") or "").lower().strip()
+    if content_type and content_type not in ALLOWED_LEAVE_ATTACHMENT_CONTENT_TYPES:
+        raise ValidationError(
+            "Invalid file content type. Only JPEG, PNG, and PDF files are allowed."
+        )
+
+
+def leave_attachment_upload_to(instance, filename: str) -> str:
+    ext = os.path.splitext(filename or "")[1].lower()
+    if ext not in ALLOWED_LEAVE_ATTACHMENT_EXTENSIONS:
+        ext = ""
+    owner_id = instance.uploaded_by_id or getattr(instance.leave_request, "user_id", "anon")
+    stamp = timezone.now().strftime("%Y/%m/%d")
+    return f"leave_attachments/{stamp}/user_{owner_id}/leave_{instance.leave_request_id}{ext}"
+
+
+class Program(models.Model):
+    name = models.CharField(max_length=120, unique=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self) -> str:
+        return self.name
 
 
 class Role(models.Model):
@@ -92,6 +144,7 @@ class Profile(models.Model):
         ("hr", "HR"),
         ("hr_head", "HR Head"),
     ]
+    MULTI_PROGRAM_ROLES = ("ops_manager", "team_leader", "scheduler")
 
     def is_hr_head(self):
         if self.role_obj_id and self.role_obj.slug == "hr_head":
@@ -107,6 +160,12 @@ class Profile(models.Model):
         max_length=255,
         blank=True,
         help_text="Comma-separated program(s) assigned to OM, Scheduler, or TL (leave blank for all programs).",
+    )
+    assigned_programs = models.ManyToManyField(
+        "Program",
+        blank=True,
+        related_name="assigned_profiles",
+        help_text="Programs assigned to OM, TL, or Scheduler (empty for all programs).",
     )
     leave_supervisor = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -158,10 +217,29 @@ class Profile(models.Model):
     def is_program_scoped(self, codename: str) -> bool:
         return bool(self._role_perm_map().get(codename, False))
 
-    def assigned_programs(self):
+    def assigned_program_names(self) -> list[str]:
+        if self.pk:
+            m2m_names = list(
+                self.assigned_programs.filter(is_active=True).values_list(
+                    "name", flat=True
+                )
+            )
+            if m2m_names:
+                return m2m_names
         if not self.programs:
             return []
         return [p.strip() for p in self.programs.split(",") if p.strip()]
+
+    def sync_programs_text(self) -> None:
+        if not self.pk:
+            return
+        names = list(
+            self.assigned_programs.filter(is_active=True).values_list("name", flat=True)
+        )
+        new_programs = ", ".join(names)
+        if self.programs != new_programs:
+            self.programs = new_programs
+            Profile.objects.filter(pk=self.pk).update(programs=new_programs)
 
     def clean(self):
         super().clean()
@@ -232,17 +310,77 @@ class LeaveRequest(models.Model):
         return f"{self.user.username}: {self.get_leave_type_display()} {self.start_date} to {self.end_date}"
 
 
+class LeaveRequestAttachment(models.Model):
+    leave_request = models.OneToOneField(
+        LeaveRequest,
+        on_delete=models.CASCADE,
+        related_name="attachment",
+    )
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="uploaded_leave_attachments",
+    )
+    file = models.FileField(
+        upload_to=leave_attachment_upload_to,
+        validators=[validate_leave_attachment_file],
+    )
+    original_name = models.CharField(max_length=255, blank=True, default="")
+    content_type = models.CharField(max_length=100, blank=True, default="")
+    file_size = models.PositiveIntegerField(default=0)
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-uploaded_at"]
+
+    def clean(self):
+        super().clean()
+        if self.file:
+            validate_leave_attachment_file(self.file)
+
+    def save(self, *args, **kwargs):
+        if self.file:
+            if not self.original_name:
+                self.original_name = os.path.basename(getattr(self.file, "name", "") or "")
+            if not self.content_type:
+                self.content_type = (
+                    getattr(getattr(self.file, "file", None), "content_type", "") or ""
+                )[:100]
+            size = getattr(self.file, "size", None)
+            if size is not None:
+                self.file_size = int(size)
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        storage = self.file.storage if self.file else None
+        name = self.file.name if self.file else ""
+        super().delete(*args, **kwargs)
+        if storage and name and storage.exists(name):
+            storage.delete(name)
+
+    def __str__(self) -> str:
+        label = self.original_name or os.path.basename(self.file.name or "")
+        return f"Attachment({label}) for LeaveRequest#{self.leave_request_id}"
+
+
 class HRAuditLog(models.Model):
     ACTION_CHOICES = [
         ("onboard_agent", "Onboarded Agent"),
         ("bulk_upload", "Bulk Uploaded Agents"),
         ("edit_agent", "Edited Agent"),
         ("add_staff", "Added Staff Account"),
+        ("add_program", "Added Program"),
+        ("delete_program", "Removed Program"),
         ("assign_programs", "Updated Assigned Programs"),
         ("manage_supervisors", "Updated Leave Supervisors"),
         ("create_role", "Created Role"),
+        ("delete_role", "Deleted Role"),
         ("update_role_permissions", "Updated Role Permissions"),
+        ("reset_security_questions", "Reset Security Q&A"),
         ("delete_user", "Deleted User"),
+        ("clear_audit_logs", "Cleared Audit Logs"),
     ]
 
     actor = models.ForeignKey(

@@ -29,6 +29,11 @@ urlpatterns = [
         views.superuser_delete_role,
         name="superuser_delete_role",
     ),
+    path(
+        "superuser/hr-head/create/",
+        views.superuser_create_hr_head,
+        name="superuser_create_hr_head",
+    ),
 
     # Leave requests & reviews
     path("cancel/<int:pk>/", views.cancel_request, name="cancel_request"),
@@ -48,6 +53,9 @@ urlpatterns = [
     path("hr/agent/<int:profile_id>/edit/", views.hr_edit_agent, name="hr_edit_agent"),
     path("hr/staff/add/", views.hr_add_staff, name="hr_add_staff"),
     path("hr/staff/<int:profile_id>/edit/", views.hr_edit_staff, name="hr_edit_staff"),
+    path("hr/staff/<int:profile_id>/programs/remove/", views.hr_remove_staff_program, name="hr_remove_staff_program"),
+    path("hr/programs/add/", views.hr_add_program, name="hr_add_program"),
+    path("hr/programs/<int:program_id>/delete/", views.hr_delete_program, name="hr_delete_program"),
     path("hr/user/<int:user_id>/status/", views.hr_manage_user_status, name="hr_manage_user_status"),
     path("hr/user/<int:user_id>/delete/", views.hr_delete_user, name="hr_delete_user"),
     path(
@@ -60,7 +68,13 @@ urlpatterns = [
     path("hr/supervisors/add/", views.hr_add_supervisor, name="hr_add_supervisor"),
     path("hr/supervisors/<int:supervisor_id>/remove/", views.hr_remove_supervisor, name="hr_remove_supervisor"),
     path("hr/audit-logs/export/", views.export_hr_audit_logs_csv, name="export_hr_audit_logs_csv"),
+    path("hr/audit-logs/clear/", views.clear_hr_audit_logs, name="clear_hr_audit_logs"),
     path("approved-leaves/export/", views.export_approved_leaves_csv, name="export_approved_leaves_csv"),
+
+    # Notifications & attachments
+    path("notifications/<int:pk>/read/", views.mark_notification_read, name="mark_notification_read"),
+    path("notifications/read-all/", views.mark_notification_read, name="mark_all_notifications_read"),
+    path("requests/<int:leave_id>/attachment/", views.download_leave_attachment, name="download_leave_attachment"),
 
     # Auth & password recovery
     path("login/", views.ThrottledLoginView.as_view(), name="login"),
@@ -81,10 +95,6 @@ urlpatterns = [
         name="password_change_done",
     ),
     path("password-change/questions/", views.change_password_with_questions, name="change_password_with_questions"),
-
-    # Notifications
-    path("notifications/<int:pk>/read/", views.mark_notification_read, name="mark_notification_read"),
-    path("notifications/read-all/", views.mark_notification_read, name="mark_all_notifications_read"),
 ]
 
 if settings.DEBUG:
