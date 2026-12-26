@@ -8,7 +8,19 @@ from django.db.models import Q
 from django.db.utils import OperationalError, ProgrammingError
 
 from .leave_logic import LEAVE_LABELS, NOTICE_DAYS, NOTICE_EXEMPT, balances_for
-from .models import LeaveRequest, LeaveSupervisor, Profile, Role, SECURITY_QUESTION_CHOICES
+from .models import (
+    LeaveRequest,
+    LeaveSupervisor,
+    MAX_LEAVE_ATTACHMENT_BYTES,
+    Profile,
+    Program,
+    Role,
+    SECURITY_QUESTION_CHOICES,
+    validate_leave_attachment_file,
+)
+from .permissions import user_can_attach_leave_files
+
+MAX_LEAVE_COMMENT_LENGTH = 300
 
 
 def _calendar_days(start_date, end_date):
@@ -24,6 +36,26 @@ def _supervisor_queryset():
         return User.objects.filter(id__in=supervisor_user_ids).order_by("username")
     except (OperationalError, ProgrammingError):
         return User.objects.filter(is_active=True).order_by("username")
+
+
+def _program_queryset():
+    try:
+        return Program.objects.filter(is_active=True).order_by("name")
+    except (OperationalError, ProgrammingError):
+        return Program.objects.none()
+
+
+def _validate_leave_attachment(user, cleaned_data):
+    attachment = cleaned_data.get("attachment")
+    if not attachment:
+        return
+
+    if not user_can_attach_leave_files(user):
+        raise forms.ValidationError(
+            "You do not have permission to attach files to leave requests."
+        )
+
+    validate_leave_attachment_file(attachment)
 
 
 def _validate_leave_window(user, profile, data, *, require_profile=False):
@@ -105,9 +137,19 @@ class _BaseSelfLeaveForm(forms.Form):
         self.user = user
         self.profile = profile
         self.fields["agent_comment"].widget.attrs["placeholder"] = self.comment_placeholder
+        self.can_attach_files = user_can_attach_leave_files(user)
+        if "attachment" in self.fields and not self.can_attach_files:
+            self.fields["attachment"].widget = forms.HiddenInput()
+
+    def clean_attachment(self):
+        attachment = self.cleaned_data.get("attachment")
+        if attachment:
+            _validate_leave_attachment(self.user, {"attachment": attachment})
+        return attachment
 
     def clean(self):
         data = super().clean()
+        _validate_leave_attachment(self.user, data)
         return _validate_leave_window(self.user, self.profile, data, require_profile=False)
 
 
@@ -125,7 +167,25 @@ class LeaveRequestForm(_BaseSelfLeaveForm):
     )
     agent_comment = forms.CharField(
         required=False,
-        widget=forms.Textarea(attrs={"rows": 2, "class": "form-input"}),
+        max_length=MAX_LEAVE_COMMENT_LENGTH,
+        widget=forms.Textarea(
+            attrs={
+                "rows": 2,
+                "class": "form-input",
+                "maxlength": str(MAX_LEAVE_COMMENT_LENGTH),
+            }
+        ),
+    )
+    attachment = forms.FileField(
+        required=False,
+        help_text="Optional single file (.jpg, .jpeg, .png, .pdf, max 10 MB).",
+        widget=forms.ClearableFileInput(
+            attrs={
+                "class": "form-input",
+                "accept": ".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf",
+                "data-max-size": str(MAX_LEAVE_ATTACHMENT_BYTES),
+            }
+        ),
     )
 
 
@@ -143,11 +203,30 @@ class SelfLeaveRequestForm(_BaseSelfLeaveForm):
     )
     agent_comment = forms.CharField(
         required=False,
-        widget=forms.Textarea(attrs={"rows": 2, "class": "note-input"}),
+        max_length=MAX_LEAVE_COMMENT_LENGTH,
+        widget=forms.Textarea(
+            attrs={
+                "rows": 2,
+                "class": "note-input",
+                "maxlength": str(MAX_LEAVE_COMMENT_LENGTH),
+            }
+        ),
+    )
+    attachment = forms.FileField(
+        required=False,
+        help_text="Optional single file (.jpg, .jpeg, .png, .pdf, max 10 MB).",
+        widget=forms.ClearableFileInput(
+            attrs={
+                "class": "note-input",
+                "accept": ".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf",
+                "data-max-size": str(MAX_LEAVE_ATTACHMENT_BYTES),
+            }
+        ),
     )
 
     def clean(self):
         data = super(forms.Form, self).clean()
+        _validate_leave_attachment(self.user, data)
         return _validate_leave_window(self.user, self.profile, data, require_profile=True)
 
 
@@ -260,15 +339,25 @@ class SingleAgentUploadForm(forms.Form):
         label="Email",
         widget=forms.EmailInput(attrs={"class": "note-input", "placeholder": "e.g. ama.mensah@company.com"}),
     )
-    program = forms.CharField(
-        max_length=100,
+    program = forms.ChoiceField(
         label="Program / Campaign",
-        widget=forms.TextInput(attrs={"class": "note-input", "placeholder": "e.g. FinTech Support"}),
+        required=True,
+        widget=forms.Select(attrs={"class": "note-input"}),
     )
     hire_date = forms.DateField(
         label="Hire Date",
         widget=forms.DateInput(attrs={"type": "date", "class": "note-input"}, format="%Y-%m-%d"),
     )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        choices = [("", "-- Select a program --")]
+        try:
+            programs = _program_queryset().values_list("name", flat=True)
+            choices.extend((name, name) for name in programs)
+        except (OperationalError, ProgrammingError):
+            pass
+        self.fields["program"].choices = choices
 
     def clean_username(self):
         username = (self.cleaned_data.get("username") or "").strip().lower()
@@ -298,8 +387,10 @@ class SingleAgentUploadForm(forms.Form):
 
     def clean_program(self):
         program = " ".join((self.cleaned_data.get("program") or "").strip().split())
-        if not program or not re.search(r"[A-Za-z]", program):
-            raise forms.ValidationError("Program is required and must include letters.")
+        if not program:
+            raise forms.ValidationError("Please select a program.")
+        if not _program_queryset().filter(name__iexact=program).exists():
+            raise forms.ValidationError("Selected program is not active or does not exist.")
         return program
 
     def clean_hire_date(self):
@@ -310,10 +401,33 @@ class SingleAgentUploadForm(forms.Form):
 
 
 class BulkAgentUploadForm(forms.Form):
+    program = forms.ChoiceField(
+        label="Program",
+        required=True,
+        widget=forms.Select(attrs={"class": "note-input"}),
+    )
     csv_file = forms.FileField(
         label="CSV File",
         widget=forms.ClearableFileInput(attrs={"class": "note-input", "accept": ".csv"}),
     )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        choices = [("", "-- Select a program --")]
+        try:
+            programs = _program_queryset().values_list("name", flat=True)
+            choices.extend((name, name) for name in programs)
+        except (OperationalError, ProgrammingError):
+            pass
+        self.fields["program"].choices = choices
+
+    def clean_program(self):
+        program = (self.cleaned_data.get("program") or "").strip()
+        if not program:
+            raise forms.ValidationError("Please select a program.")
+        if not _program_queryset().filter(name__iexact=program).exists():
+            raise forms.ValidationError("Selected program is not active or does not exist.")
+        return program
 
     def clean_csv_file(self):
         f = self.cleaned_data["csv_file"]
@@ -343,6 +457,12 @@ class ManualStaffCreateForm(forms.Form):
         empty_label="No supervisor assigned",
         help_text="Optional supervisor who approves this staff member's personal leave.",
     )
+    assigned_programs = forms.ModelMultipleChoiceField(
+        queryset=Program.objects.none(),
+        required=False,
+        widget=forms.CheckboxSelectMultiple,
+        help_text="Select one or more programs for OM, TL, or Scheduler (leave blank for all programs).",
+    )
     programs = forms.CharField(
         required=False,
         help_text="Optional comma-separated programs (leave blank for all programs).",
@@ -353,6 +473,7 @@ class ManualStaffCreateForm(forms.Form):
         super().__init__(*args, **kwargs)
         self.fields["role"].choices = self._get_role_choices()
         self.fields["leave_supervisor"].queryset = _supervisor_queryset()
+        self.fields["assigned_programs"].queryset = _program_queryset()
 
     @classmethod
     def _get_role_choices(cls):
@@ -392,6 +513,31 @@ class ManualStaffCreateForm(forms.Form):
         return re.sub(r"(^|[\s\-'])([a-z])", lambda m: m.group(1) + m.group(2).upper(), raw_name.lower())
 
 
+class StaffAssignmentForm(forms.ModelForm):
+    assigned_programs = forms.ModelMultipleChoiceField(
+        queryset=Program.objects.none(),
+        required=False,
+        widget=forms.CheckboxSelectMultiple,
+        help_text="Assign one or more programs (especially for OM, TL, and Scheduler).",
+    )
+
+    class Meta:
+        model = Profile
+        fields = ["role", "leave_supervisor", "assigned_programs"]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["role"].choices = ManualStaffCreateForm._get_role_choices()
+        self.fields["leave_supervisor"].queryset = _supervisor_queryset()
+        self.fields["assigned_programs"].queryset = _program_queryset()
+
+    def save(self, commit=True):
+        profile = super().save(commit=commit)
+        if commit:
+            profile.sync_programs_text()
+        return profile
+
+
 class LowercaseAlphaLoginForm(AuthenticationForm):
     def clean_username(self):
         username = (self.cleaned_data.get("username") or "").strip().lower()
@@ -418,13 +564,35 @@ class TeamLeaderBookLeaveForm(forms.Form):
     )
     agent_comment = forms.CharField(
         required=False,
-        widget=forms.TextInput(attrs={"placeholder": "Optional comment", "class": "form-input"}),
+        max_length=MAX_LEAVE_COMMENT_LENGTH,
+        widget=forms.TextInput(
+            attrs={
+                "placeholder": "Optional comment",
+                "class": "form-input",
+                "maxlength": str(MAX_LEAVE_COMMENT_LENGTH),
+            }
+        ),
+    )
+    attachment = forms.FileField(
+        required=False,
+        help_text="Optional single file (.jpg, .jpeg, .png, .pdf, max 10 MB).",
+        widget=forms.ClearableFileInput(
+            attrs={
+                "class": "note-input",
+                "accept": ".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf",
+                "data-max-size": str(MAX_LEAVE_ATTACHMENT_BYTES),
+            }
+        ),
     )
 
-    def __init__(self, *args, agent_queryset=None, **kwargs):
+    def __init__(self, *args, agent_queryset=None, actor=None, **kwargs):
         super().__init__(*args, **kwargs)
+        self.actor = actor
+        self.can_attach_files = user_can_attach_leave_files(actor)
         if agent_queryset is not None:
             self.fields["agent"].queryset = agent_queryset
+        if not self.can_attach_files:
+            self.fields["attachment"].widget = forms.HiddenInput()
 
         for field in self.fields.values():
             existing = field.widget.attrs.get("class", "")
@@ -433,12 +601,19 @@ class TeamLeaderBookLeaveForm(forms.Form):
                 classes.append("note-input")
             field.widget.attrs["class"] = " ".join(classes)
 
+    def clean_attachment(self):
+        attachment = self.cleaned_data.get("attachment")
+        if attachment:
+            _validate_leave_attachment(self.actor, {"attachment": attachment})
+        return attachment
+
     def clean(self):
         data = super().clean()
         agent = data.get("agent")
         profile = getattr(agent, "profile", None) if agent else None
         if agent and not profile:
             raise forms.ValidationError("Selected agent does not have a profile.")
+        _validate_leave_attachment(self.actor, data)
         return _validate_leave_window(agent, profile, data, require_profile=False)
 
 
