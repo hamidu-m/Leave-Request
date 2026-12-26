@@ -5,6 +5,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ role_label|default:"Staff" }} — Leave Portal</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{% static 'leave/css/approver.css' %}">
     <style>
       .staff-tabs-bar {
@@ -151,7 +154,6 @@
                  onerror="this.style.display='none'; this.nextElementSibling.style.display='inline';">
             <span class="company-name" style="display:none;">UBIQUITY</span>
             <span class="role-badge">{{ role_label|default:"Staff" }}</span>
-            
         </div>
         <div class="user-meta" style="position: relative;">
             {% if profile.assigned_programs.exists %}
@@ -161,11 +163,11 @@
             {% endif %}
             <span>{{ profile.full_name|default:request.user.get_full_name|default:request.user.username }}</span>
 
-            {% if can_export_leaves or caps.export_approved_leaves or caps.export_reports or request.user.is_superuser %}
+            {% if can_export_leaves or caps.export_approved_leaves or request.user.is_superuser %}
                 <a href="{% url 'export_approved_leaves_csv' %}" class="btn-export">Export Approved CSV</a>
             {% endif %}
 
-            {% if caps.view_admin_dashboard or caps.approve_team_leave or caps.approve_ops_leave or caps.approve_scheduler_leave or caps.manage_agents or caps.manage_staff or caps.manage_hr_accounts or request.user.is_superuser %}
+            {% if caps.view_admin_dashboard or request.user.is_superuser %}
                 <a href="{% url 'admin_dashboard' %}" class="btn-export">Admin Portal</a>
             {% endif %}
 
@@ -236,12 +238,13 @@
         </div>
         {% endif %}
 
+        {% with can_book_tab=caps.book_own_leave|default:caps.view_own_balances|default:request.user.is_superuser can_supervise=can_supervise_leave|default:pending_supervised|default:request.user.is_superuser %}
         <section class="kpi-grid">
             <div class="kpi-card highlight">
                 <span class="kpi-label">My Requests</span>
                 <strong class="kpi-value">{{ history|length }}</strong>
             </div>
-            {% if can_supervise_leave or caps.approve_team_leave or caps.approve_ops_leave or caps.approve_scheduler_leave or request.user.is_superuser %}
+            {% if can_supervise %}
             <div class="kpi-card">
                 <span class="kpi-label">Pending Supervised Approvals</span>
                 <strong class="kpi-value">{{ pending_supervised|length }}</strong>
@@ -265,18 +268,18 @@
         </div>
 
         <nav class="staff-tabs-bar" role="tablist" aria-label="Staff Dashboard Sections">
-            {% if caps.book_own_leave or caps.view_own_balances or request.user.is_superuser %}
+            {% if can_book_tab %}
             <button type="button" class="staff-tab-btn is-active" role="tab" aria-selected="true" data-tab="book-leave">
                 Book My Leave
             </button>
             {% endif %}
-            <button type="button" class="staff-tab-btn {% if not caps.book_own_leave and not caps.view_own_balances and not request.user.is_superuser %}is-active{% endif %}"
+            <button type="button" class="staff-tab-btn {% if not can_book_tab %}is-active{% endif %}"
                     role="tab"
-                    aria-selected="{% if not caps.book_own_leave and not caps.view_own_balances and not request.user.is_superuser %}true{% else %}false{% endif %}"
+                    aria-selected="{% if not can_book_tab %}true{% else %}false{% endif %}"
                     data-tab="my-history">
                 My Leave History
             </button>
-            {% if can_supervise_leave or caps.approve_team_leave or caps.approve_ops_leave or caps.approve_scheduler_leave or request.user.is_superuser %}
+            {% if can_supervise %}
             <button type="button" class="staff-tab-btn" role="tab" aria-selected="false" data-tab="supervised-approvals">
                 Supervised Approvals ({{ pending_supervised|length }})
             </button>
@@ -284,9 +287,8 @@
         </nav>
 
         <!-- Tab 1: Balances & Self-Booking Form -->
-        {% if caps.book_own_leave or caps.view_own_balances or request.user.is_superuser %}
+        {% if can_book_tab %}
         <div id="tab-book-leave" class="staff-tab-panel is-active" role="tabpanel">
-            {% if caps.view_own_balances or caps.book_own_leave or request.user.is_superuser %}
             <section class="panel">
                 <div class="panel-header">
                     <h2>My Leave Balances</h2>
@@ -305,7 +307,6 @@
                 </div>
                 {% endif %}
             </section>
-            {% endif %}
 
             {% if caps.book_own_leave or request.user.is_superuser %}
             <section class="panel">
@@ -356,7 +357,7 @@
         {% endif %}
 
         <!-- Tab 2: My Leave History -->
-        <div id="tab-my-history" class="staff-tab-panel {% if not caps.book_own_leave and not caps.view_own_balances and not request.user.is_superuser %}is-active{% endif %}" role="tabpanel">
+        <div id="tab-my-history" class="staff-tab-panel {% if not can_book_tab %}is-active{% endif %}" role="tabpanel">
             <section class="panel">
                 <div class="panel-header">
                     <h2>My Leave History</h2>
@@ -437,7 +438,7 @@
         </div>
 
         <!-- Tab 3: Pending Leave Requests Assigned to Me as Supervisor -->
-        {% if can_supervise_leave or caps.approve_team_leave or caps.approve_ops_leave or caps.approve_scheduler_leave or request.user.is_superuser %}
+        {% if can_supervise %}
         <div id="tab-supervised-approvals" class="staff-tab-panel" role="tabpanel">
             <section class="panel">
                 <div class="panel-header">
@@ -498,13 +499,13 @@
             </section>
         </div>
         {% endif %}
+        {% endwith %}
     </main>
 
     <script>
         (function () {
           const STORAGE_KEY = "leave_dashboard_active_tab:staff:{{ request.user.id|default:'anon' }}";
 
-          // Maps UI tab slugs <-> backend DASHBOARD_TABS slugs for staff_dashboard
           const UI_TO_BACKEND = {
             "book-leave": "request",
             "my-history": "history",
@@ -558,7 +559,11 @@
                 input.name = "return_tab";
                 form.appendChild(input);
               }
-              input.value = backendTab;
+              if (form.classList.contains("decision-form") || action.includes("cancel_request")) {
+                if (!input.value) input.value = backendTab;
+              } else {
+                input.value = backendTab;
+              }
             });
           }
 
@@ -599,6 +604,10 @@
             const form = e.target;
             if (!(form instanceof HTMLFormElement)) return;
             if (form.classList.contains("logout-form")) return;
+            const action = form.getAttribute("action") || "";
+            if (form.classList.contains("decision-form") || action.includes("cancel_request")) {
+              return;
+            }
             const currentUi = readSavedTab();
             const backendTab = UI_TO_BACKEND[currentUi] || "request";
             let input = form.querySelector('input[name="return_tab"]');
@@ -733,8 +742,7 @@
         if (form.dataset.preventDuplicate === "true") return true;
         const action = form.getAttribute("action") || "";
         if (!action) {
-        // Agent dashboard posts to itself (dashboard view) when booking leave.
-        return Boolean(form.querySelector('select[name="leave_type"], input[name="start_date"]'));
+            return Boolean(form.querySelector('select[name="leave_type"], input[name="start_date"]'));
         }
         return PROTECTED_ACTION_PATTERNS.some((rx) => rx.test(action));
     }
@@ -752,42 +760,42 @@
 
         const parts = [];
         if (agentEl && agentEl.selectedOptions && agentEl.selectedOptions[0]) {
-        parts.push(`User: ${agentEl.selectedOptions[0].textContent.trim()}`);
+            parts.push(`User: ${agentEl.selectedOptions[0].textContent.trim()}`);
         }
         if (leaveTypeEl && leaveTypeEl.selectedOptions && leaveTypeEl.selectedOptions[0]) {
-        parts.push(`Type: ${leaveTypeEl.selectedOptions[0].textContent.trim()}`);
+            parts.push(`Type: ${leaveTypeEl.selectedOptions[0].textContent.trim()}`);
         }
         if (startEl && startEl.value && endEl && endEl.value) {
-        parts.push(`Dates: ${startEl.value} to ${endEl.value}`);
+            parts.push(`Dates: ${startEl.value} to ${endEl.value}`);
         }
         if (daysEl && daysEl.value) {
-        parts.push(`Days: ${daysEl.value}`);
+            parts.push(`Days: ${daysEl.value}`);
         }
 
         const header = isManual
-        ? "Confirm manual leave entry (this updates balances immediately):"
-        : "Confirm leave booking before submitting:";
+            ? "Confirm manual leave entry (this updates balances immediately):"
+            : "Confirm leave booking before submitting:";
         const label = submitter && submitter.textContent ? submitter.textContent.trim() : "Submit";
         return parts.length
-        ? `${header}\n\n${parts.join("\n")}\n\nAction: ${label}`
-        : `${header}\n\nAction: ${label}`;
+            ? `${header}\n\n${parts.join("\n")}\n\nAction: ${label}`
+            : `${header}\n\nAction: ${label}`;
     }
 
     function clearLockedForms() {
         document.querySelectorAll("form[data-submitting='true']").forEach((form) => {
-        form.removeAttribute("data-submitting");
-        const timerId = Number(form.dataset.submitTimer || 0);
-        if (timerId) {
-            window.clearTimeout(timerId);
-            delete form.dataset.submitTimer;
-        }
-        form.querySelectorAll("button[type='submit'], input[type='submit']").forEach((btn) => {
-            btn.disabled = false;
-            if (btn.dataset.originalHtml !== undefined) {
-            btn.innerHTML = btn.dataset.originalHtml;
-            delete btn.dataset.originalHtml;
+            form.removeAttribute("data-submitting");
+            const timerId = Number(form.dataset.submitTimer || 0);
+            if (timerId) {
+                window.clearTimeout(timerId);
+                delete form.dataset.submitTimer;
             }
-        });
+            form.querySelectorAll("button[type='submit'], input[type='submit']").forEach((btn) => {
+                btn.disabled = false;
+                if (btn.dataset.originalHtml !== undefined) {
+                    btn.innerHTML = btn.dataset.originalHtml;
+                    delete btn.dataset.originalHtml;
+                }
+            });
         });
     }
 
@@ -797,40 +805,40 @@
         if (event.defaultPrevented) return;
 
         if (form.dataset.submitting === "true") {
-        event.preventDefault();
-        return;
-        }
-
-        const submitter = event.submitter;
-        if (form.dataset.skipConfirm !== "true") {
-        const confirmed = window.confirm(buildConfirmationMessage(form, submitter));
-        if (!confirmed) {
             event.preventDefault();
             return;
         }
+
+        const submitter = event.submitter || form.querySelector("button[type='submit'], input[type='submit']");
+        if (form.dataset.skipConfirm !== "true") {
+            const confirmed = window.confirm(buildConfirmationMessage(form, submitter));
+            if (!confirmed) {
+                event.preventDefault();
+                return;
+            }
         }
 
         if (submitter && submitter.name) {
-        let actionInput = form.querySelector('input[type="hidden"][data-submitter-proxy="true"]');
-        if (!actionInput) {
-            actionInput = document.createElement("input");
-            actionInput.type = "hidden";
-            actionInput.dataset.submitterProxy = "true";
-            form.appendChild(actionInput);
-        }
-        actionInput.name = submitter.name;
-        actionInput.value = submitter.value;
+            let actionInput = form.querySelector('input[type="hidden"][data-submitter-proxy="true"]');
+            if (!actionInput) {
+                actionInput = document.createElement("input");
+                actionInput.type = "hidden";
+                actionInput.dataset.submitterProxy = "true";
+                form.appendChild(actionInput);
+            }
+            actionInput.name = submitter.name;
+            actionInput.value = submitter.value;
         }
 
         form.dataset.submitting = "true";
         form.querySelectorAll("button[type='submit'], input[type='submit']").forEach((btn) => {
-        if (btn.tagName === "BUTTON" && btn.dataset.originalHtml === undefined) {
-            btn.dataset.originalHtml = btn.innerHTML;
-        }
-        btn.disabled = true;
-        if (btn === submitter && btn.tagName === "BUTTON") {
-            btn.textContent = "Submitting...";
-        }
+            if (btn.tagName === "BUTTON" && btn.dataset.originalHtml === undefined) {
+                btn.dataset.originalHtml = btn.innerHTML;
+            }
+            btn.disabled = true;
+            if (btn === submitter && btn.tagName === "BUTTON") {
+                btn.textContent = "Submitting...";
+            }
         });
 
         const timerId = window.setTimeout(clearLockedForms, RESET_AFTER_MS);
@@ -838,8 +846,8 @@
     });
 
     window.addEventListener("pageshow", clearLockedForms);
+    document.addEventListener("reset", clearLockedForms);
     })();
     </script>
-
 </body>
 </html>

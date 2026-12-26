@@ -12,6 +12,9 @@ DEBUG = _raw_debug in ("1", "true", "yes", "on")
 _raw_hosts = getenv("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost")
 ALLOWED_HOSTS = [h.strip() for h in _raw_hosts.split(",") if h.strip()]
 
+_raw_csrf_origins = getenv("DJANGO_CSRF_TRUSTED_ORIGINS", "")
+CSRF_TRUSTED_ORIGINS = [o.strip() for o in _raw_csrf_origins.split(",") if o.strip()]
+
 INSTALLED_APPS = [
     "django.contrib.admin",
     "django.contrib.auth",
@@ -81,9 +84,11 @@ else:
     }
 
 AUTH_PASSWORD_VALIDATORS = [
-    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
+    {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
+    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator", "OPTIONS": {"min_length": 8}},
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
+    {"NAME": "leave.validators.ComplexityPasswordValidator"},
 ]
 
 LANGUAGE_CODE = "en-us"
@@ -94,11 +99,24 @@ USE_TZ = True
 STATIC_ROOT = BASE_DIR / "staticfiles"
 STATIC_URL = "static/"
 
+MEDIA_ROOT = Path(getenv("DJANGO_MEDIA_ROOT", str(BASE_DIR / "leave_attachments")))
+MEDIA_URL = "media/"
+
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 LOGIN_URL = "login"
 LOGIN_REDIRECT_URL = "dashboard_router"
 LOGOUT_REDIRECT_URL = "login"
+
+# Session & inactivity timeout (defaults to 30 minutes of idle time)
+SESSION_COOKIE_AGE = int(getenv("DJANGO_SESSION_COOKIE_AGE", "900"))
+SESSION_SAVE_EVERY_REQUEST = getenv("DJANGO_SESSION_SAVE_EVERY_REQUEST", "true").strip().lower() in ("1", "true", "yes", "on")
+SESSION_EXPIRE_AT_BROWSER_CLOSE = getenv("DJANGO_SESSION_EXPIRE_AT_BROWSER_CLOSE", "false").strip().lower() in ("1", "true", "yes", "on")
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = getenv("DJANGO_SESSION_COOKIE_SAMESITE", "Lax").strip() or "Lax"
+
+CSRF_COOKIE_HTTPONLY = True
+CSRF_COOKIE_SAMESITE = getenv("DJANGO_CSRF_COOKIE_SAMESITE", "Lax").strip() or "Lax"
 
 # Real inbox delivery (SMTP)
 EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
@@ -121,12 +139,3 @@ if not DEBUG and ENABLE_SSL:
     SECURE_HSTS_SECONDS = 31536000
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True
     SECURE_HSTS_PRELOAD = True
-
-
-AUTH_PASSWORD_VALIDATORS = [
-    {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
-    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator", "OPTIONS": {"min_length": 8}},
-    {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
-    {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
-    {"NAME": "leave.validators.ComplexityPasswordValidator"},
-]

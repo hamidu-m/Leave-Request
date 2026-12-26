@@ -5,6 +5,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Operations Manager — Leave Portal</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{% static 'leave/css/approver.css' %}">
     <style>
       .ops-tabs-bar {
@@ -454,7 +457,12 @@
                         </thead>
                         <tbody>
                             {% for item in agents_summary %}
-                            <tr class="agent-row" data-details-id="details-{{ item.user.id }}" onclick="toggleDetails('details-{{ item.user.id }}')">
+                            <tr class="agent-row"
+                                role="button"
+                                tabindex="0"
+                                data-details-id="details-{{ item.user.id }}"
+                                onclick="toggleDetails('details-{{ item.user.id }}')"
+                                onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggleDetails('details-{{ item.user.id }}'); }">
                                 <td><strong>{{ item.user.get_full_name|default:item.user.username }}</strong></td>
                                 <td>{{ item.hire_date|date:"M d, Y" }}</td>
                                 <td>{{ item.balances.annual_accrued }} day(s)</td>
@@ -547,7 +555,6 @@
           const STORAGE_KEY = "leave_dashboard_active_tab:ops:{{ request.user.id|default:'anon' }}";
           const DEFAULT_TAB = "manual-leave";
 
-          // Maps UI tab slugs <-> backend DASHBOARD_TABS slugs for ops_dashboard
           const UI_TO_BACKEND = {
             "manual-leave": "manual",
             "pending-requests": "pending",
@@ -586,7 +593,7 @@
           function syncFormsReturnTab(uiTab) {
             const backendTab = UI_TO_BACKEND[uiTab] || uiTab;
             document.querySelectorAll("form").forEach((form) => {
-              if (form.classList.contains("logout-form")) return;
+              if (form.classList.contains("logout-form") || form.classList.contains("decision-form")) return;
               const action = form.getAttribute("action") || "";
               if (action.includes("logout")) return;
               let input = form.querySelector('input[name="return_tab"]');
@@ -636,7 +643,7 @@
           document.addEventListener("submit", (e) => {
             const form = e.target;
             if (!(form instanceof HTMLFormElement)) return;
-            if (form.classList.contains("logout-form")) return;
+            if (form.classList.contains("logout-form") || form.classList.contains("decision-form")) return;
             const currentUi = readSavedTab();
             const backendTab = UI_TO_BACKEND[currentUi] || currentUi;
             let input = form.querySelector('input[name="return_tab"]');
@@ -704,8 +711,7 @@
         if (form.dataset.preventDuplicate === "true") return true;
         const action = form.getAttribute("action") || "";
         if (!action) {
-        // Agent dashboard posts to itself (dashboard view) when booking leave.
-        return Boolean(form.querySelector('select[name="leave_type"], input[name="start_date"]'));
+            return Boolean(form.querySelector('select[name="leave_type"], input[name="start_date"]'));
         }
         return PROTECTED_ACTION_PATTERNS.some((rx) => rx.test(action));
     }
@@ -723,42 +729,42 @@
 
         const parts = [];
         if (agentEl && agentEl.selectedOptions && agentEl.selectedOptions[0]) {
-        parts.push(`User: ${agentEl.selectedOptions[0].textContent.trim()}`);
+            parts.push(`User: ${agentEl.selectedOptions[0].textContent.trim()}`);
         }
         if (leaveTypeEl && leaveTypeEl.selectedOptions && leaveTypeEl.selectedOptions[0]) {
-        parts.push(`Type: ${leaveTypeEl.selectedOptions[0].textContent.trim()}`);
+            parts.push(`Type: ${leaveTypeEl.selectedOptions[0].textContent.trim()}`);
         }
         if (startEl && startEl.value && endEl && endEl.value) {
-        parts.push(`Dates: ${startEl.value} to ${endEl.value}`);
+            parts.push(`Dates: ${startEl.value} to ${endEl.value}`);
         }
         if (daysEl && daysEl.value) {
-        parts.push(`Days: ${daysEl.value}`);
+            parts.push(`Days: ${daysEl.value}`);
         }
 
         const header = isManual
-        ? "Confirm manual leave entry (this updates balances immediately):"
-        : "Confirm leave booking before submitting:";
+            ? "Confirm manual leave entry (this updates balances immediately):"
+            : "Confirm leave booking before submitting:";
         const label = submitter && submitter.textContent ? submitter.textContent.trim() : "Submit";
         return parts.length
-        ? `${header}\n\n${parts.join("\n")}\n\nAction: ${label}`
-        : `${header}\n\nAction: ${label}`;
+            ? `${header}\n\n${parts.join("\n")}\n\nAction: ${label}`
+            : `${header}\n\nAction: ${label}`;
     }
 
     function clearLockedForms() {
         document.querySelectorAll("form[data-submitting='true']").forEach((form) => {
-        form.removeAttribute("data-submitting");
-        const timerId = Number(form.dataset.submitTimer || 0);
-        if (timerId) {
-            window.clearTimeout(timerId);
-            delete form.dataset.submitTimer;
-        }
-        form.querySelectorAll("button[type='submit'], input[type='submit']").forEach((btn) => {
-            btn.disabled = false;
-            if (btn.dataset.originalHtml !== undefined) {
-            btn.innerHTML = btn.dataset.originalHtml;
-            delete btn.dataset.originalHtml;
+            form.removeAttribute("data-submitting");
+            const timerId = Number(form.dataset.submitTimer || 0);
+            if (timerId) {
+                window.clearTimeout(timerId);
+                delete form.dataset.submitTimer;
             }
-        });
+            form.querySelectorAll("button[type='submit'], input[type='submit']").forEach((btn) => {
+                btn.disabled = false;
+                if (btn.dataset.originalHtml !== undefined) {
+                    btn.innerHTML = btn.dataset.originalHtml;
+                    delete btn.dataset.originalHtml;
+                }
+            });
         });
     }
 
@@ -768,40 +774,40 @@
         if (event.defaultPrevented) return;
 
         if (form.dataset.submitting === "true") {
-        event.preventDefault();
-        return;
-        }
-
-        const submitter = event.submitter;
-        if (form.dataset.skipConfirm !== "true") {
-        const confirmed = window.confirm(buildConfirmationMessage(form, submitter));
-        if (!confirmed) {
             event.preventDefault();
             return;
         }
+
+        const submitter = event.submitter || form.querySelector("button[type='submit'], input[type='submit']");
+        if (form.dataset.skipConfirm !== "true") {
+            const confirmed = window.confirm(buildConfirmationMessage(form, submitter));
+            if (!confirmed) {
+                event.preventDefault();
+                return;
+            }
         }
 
         if (submitter && submitter.name) {
-        let actionInput = form.querySelector('input[type="hidden"][data-submitter-proxy="true"]');
-        if (!actionInput) {
-            actionInput = document.createElement("input");
-            actionInput.type = "hidden";
-            actionInput.dataset.submitterProxy = "true";
-            form.appendChild(actionInput);
-        }
-        actionInput.name = submitter.name;
-        actionInput.value = submitter.value;
+            let actionInput = form.querySelector('input[type="hidden"][data-submitter-proxy="true"]');
+            if (!actionInput) {
+                actionInput = document.createElement("input");
+                actionInput.type = "hidden";
+                actionInput.dataset.submitterProxy = "true";
+                form.appendChild(actionInput);
+            }
+            actionInput.name = submitter.name;
+            actionInput.value = submitter.value;
         }
 
         form.dataset.submitting = "true";
         form.querySelectorAll("button[type='submit'], input[type='submit']").forEach((btn) => {
-        if (btn.tagName === "BUTTON" && btn.dataset.originalHtml === undefined) {
-            btn.dataset.originalHtml = btn.innerHTML;
-        }
-        btn.disabled = true;
-        if (btn === submitter && btn.tagName === "BUTTON") {
-            btn.textContent = "Submitting...";
-        }
+            if (btn.tagName === "BUTTON" && btn.dataset.originalHtml === undefined) {
+                btn.dataset.originalHtml = btn.innerHTML;
+            }
+            btn.disabled = true;
+            if (btn === submitter && btn.tagName === "BUTTON") {
+                btn.textContent = "Submitting...";
+            }
         });
 
         const timerId = window.setTimeout(clearLockedForms, RESET_AFTER_MS);
@@ -809,6 +815,7 @@
     });
 
     window.addEventListener("pageshow", clearLockedForms);
+    document.addEventListener("reset", clearLockedForms);
     })();
     </script>
 </body>

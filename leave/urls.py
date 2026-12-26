@@ -1,7 +1,7 @@
 from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib.auth import views as auth_views
-from django.urls import path
+from django.urls import path, reverse_lazy
 
 from . import views
 
@@ -85,7 +85,7 @@ urlpatterns = [
         "password-change/",
         views.ForcedPasswordChangeView.as_view(
             template_name="leave/password_change_form.html",
-            success_url="/password-change/done/",
+            success_url=reverse_lazy("password_change_done"),
         ),
         name="password_change",
     ),
@@ -97,5 +97,5 @@ urlpatterns = [
     path("password-change/questions/", views.change_password_with_questions, name="change_password_with_questions"),
 ]
 
-if settings.DEBUG:
+if settings.DEBUG and settings.STATIC_ROOT:
     urlpatterns += static(settings.STATIC_URL, document_root=settings.STATIC_ROOT)
