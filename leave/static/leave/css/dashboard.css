@@ -19,6 +19,9 @@
   --primary-soft: rgb(224, 242, 241);
   --focus-ring: rgba(14, 124, 123, 0.22);
 
+  --action-accent: rgb(255, 92, 56);
+  --action-accent-hover: rgb(224, 72, 40);
+
   --accent-sand-bg: rgb(253, 244, 227);
   --accent-sand-border: rgb(224, 159, 62);
   --accent-sand-text: rgb(124, 77, 9);
@@ -67,15 +70,34 @@
   --shadow-soft: 0 6px 20px rgba(15, 76, 92, 0.06);
   --shadow-card: 0 6px 14px rgba(15, 76, 92, 0.06);
   --shadow-card-hover: 0 12px 24px rgba(15, 76, 92, 0.12);
+
+  --font-sans: "DM Sans", "DM Sans Fallback", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+  /* Delete and remove buttons */
+  --btn-neutral: rgb(100, 116, 139);       /* slate gray */
+  --btn-neutral-hover: rgb(71, 85, 105); /* darker slate */
+  --btn-neutral-border: rgb(148, 163, 184);
 }
 
 /* Main Page Setup */
+html,
 body {
-  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.5;
   background-color: var(--bg-page);
   color: var(--text-main);
   margin: 0;
   padding: 0;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select,
+textarea,
+table {
+  font-family: inherit;
 }
 
 /* Top Navbar Header */
@@ -245,7 +267,7 @@ body {
 .form-action-row { grid-column: 2; padding-top: 10px; }
 
 .btn-generate {
-  background-color: var(--primary);
+  background-color: var(--action-accent);
   color: var(--text-on-accent);
   font-family: inherit;
   font-size: 0.95rem;
@@ -257,10 +279,10 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  box-shadow: 0 2px 6px rgba(14, 124, 123, 0.18);
+  box-shadow: 0 2px 6px rgba(255, 92, 56, 0.24);
   transition: background-color 0.15s ease;
 }
-.btn-generate:hover { background-color: var(--primary-hover); }
+.btn-generate:hover { background-color: var(--action-accent-hover); }
 
 /* Leave history table */
 .table-wrap { overflow-x: auto; overflow-y: visible; }
@@ -278,11 +300,20 @@ body {
 .badge-cancelled { background: var(--status-cancelled-bg); color: var(--status-cancelled-text); }
 
 .btn-cancel {
-  background: none; border: 1px solid var(--danger); color: var(--danger); border-radius: 6px;
-  padding: 4px 12px; font-family: inherit; cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease;
+  background: var(--btn-neutral);
+  border: 1px solid var(--btn-neutral-border);
+  color: var(--text-on-accent);
+  border-radius: 6px;
+  padding: 4px 12px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
-.btn-cancel:hover { background: var(--danger-hover-bg); color: var(--text-on-accent); }
+.btn-cancel:hover {
+  background: var(--btn-neutral-hover);
+  border-color: var(--btn-neutral-hover);
+  color: var(--text-on-accent);
+}
 
 @media (max-width: 600px) {
   .form-row { grid-template-columns: 1fr; gap: 6px; }
@@ -345,3 +376,85 @@ body {
   background-color: var(--nav-bg);
   color: #ffffff;
 }
+
+/* Submit, add, save, and create actions */
+.btn-generate,
+.btn-create,
+.btn-save,
+.btn-add,
+button[type="submit"]:not(.btn-cancel):not(.btn-reject):not(.btn-logout):not(.btn-danger):not(.btn-delete):not(.btn-remove):not([data-action="delete"]):not([data-action="remove"]):not([data-action="reject"]):not([data-action="cancel"]),
+input[type="submit"]:not(.btn-cancel):not(.btn-reject):not(.btn-logout):not(.btn-danger):not(.btn-delete):not(.btn-remove),
+button[name*="add" i],
+button[name*="save" i],
+button[name*="create" i],
+button[name*="submit" i],
+a[href*="add" i].btn,
+a[href*="create" i].btn,
+a[href*="new" i].btn {
+  background-color: var(--action-accent);
+  border-color: var(--action-accent);
+  color: var(--text-on-accent);
+}
+
+.btn-generate:hover,
+.btn-create:hover,
+.btn-save:hover,
+.btn-add:hover,
+button[type="submit"]:not(.btn-cancel):not(.btn-reject):not(.btn-logout):not(.btn-danger):not(.btn-delete):not(.btn-remove):not([data-action="delete"]):not([data-action="remove"]):not([data-action="reject"]):not([data-action="cancel"]):hover,
+input[type="submit"]:not(.btn-cancel):not(.btn-reject):not(.btn-logout):not(.btn-danger):not(.btn-delete):not(.btn-remove):hover,
+button[name*="add" i]:hover,
+button[name*="save" i]:hover,
+button[name*="create" i]:hover,
+button[name*="submit" i]:hover,
+a[href*="add" i].btn:hover,
+a[href*="create" i].btn:hover,
+a[href*="new" i].btn:hover {
+  background-color: var(--action-accent-hover);
+  border-color: var(--action-accent-hover);
+  color: var(--text-on-accent);
+}
+
+/* Delete & remove actions: neutral gray */
+.btn-delete,
+.btn-remove,
+.btn-cancel,
+button[data-action="delete"],
+button[data-action="remove"],
+button[name*="delete" i],
+button[name*="remove" i],
+a[href*="delete" i].btn,
+a[href*="remove" i].btn {
+  background-color: var(--btn-neutral);
+  border-color: var(--btn-neutral-border);
+  color: rgb(255, 255, 255);
+}
+
+.btn-delete:hover,
+.btn-remove:hover,
+.btn-cancel:hover,
+button[data-action="delete"]:hover,
+button[data-action="remove"]:hover,
+button[name*="delete" i]:hover,
+button[name*="remove" i]:hover,
+a[href*="delete" i].btn:hover,
+a[href*="remove" i].btn:hover {
+  background-color: var(--btn-neutral-hover);
+  border-color: var(--btn-neutral-hover);
+  color: rgb(255, 255, 255);
+}
+
+/* Button symbols (::before) */
+button:is(.btn-generate, .btn-create, .btn-save, .btn-add, .btn-delete, .btn-remove, .btn-cancel, .btn-logout)::before {
+  display: inline-block;
+  margin-right: 0.35rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.btn-generate::before { content: "+"; }
+.btn-add::before,
+.btn-create::before { content: "+"; }
+.btn-save::before { content: "💾"; }
+.btn-delete::before,
+.btn-remove::before,
+.btn-cancel::before { content: "🗑"; }

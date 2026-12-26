@@ -1048,10 +1048,14 @@
                                     <td><span class="tag">{{ sup.user.profile.get_role_display|default:"User" }}</span></td>
                                     <td>{{ sup.notes|default:"—" }}</td>
                                     <td>
+                                        {% if not sup.user.is_superuser and sup.user.id != request.user.id %}
                                         <form method="post" action="{% url 'hr_remove_supervisor' sup.id %}" style="margin: 0;">
                                             {% csrf_token %}
                                             <button type="submit" class="hr-row-btn hr-row-btn--danger">Remove</button>
                                         </form>
+                                        {% else %}
+                                        <span class="muted">—</span>
+                                        {% endif %}
                                     </td>
                                 </tr>
                                 {% endfor %}
@@ -1085,6 +1089,7 @@
                             </thead>
                             <tbody>
                                 {% for member in managers_and_leads %}
+                                {% if not member.user.is_superuser %}
                                 {% with assigned_list=member.assigned_program_names %}
                                 <tr>
                                     <td>
@@ -1158,6 +1163,7 @@
                                     </td>
                                 </tr>
                                 {% endwith %}
+                                {% endif %}
                                 {% endfor %}
                             </tbody>
                         </table>
@@ -1199,6 +1205,7 @@
                             </thead>
                             <tbody>
                                 {% for p in agents %}
+                                {% if not p.user.is_superuser %}
                                 <tr class="hr-agent-row" data-program="{{ p.program|default:'' }}" data-site="{{ p.site|default:'' }}">
                                     <td><span class="tag">{{ p.agent_id|default:"—" }}</span></td>
                                     <td><strong>{{ p.full_name|default:p.user.get_full_name|default:p.user.username }}</strong></td>
@@ -1219,6 +1226,7 @@
                                                 data-hire-date="{{ p.hire_date|date:'Y-m-d' }}"
                                             >Edit</button>
 
+                                            {% if p.user.id != request.user.id %}
                                             <form method="post" action="{% url 'hr_reset_security_questions' p.user.id %}" style="display: inline-flex; margin: 0;" onsubmit="return confirm('Reset security questions and temporary password for {{ p.user.username }}? They will be forced to re-enroll on next login.');">
                                                 {% csrf_token %}
                                                 <button type="submit" class="hr-row-btn hr-row-btn--secondary">Reset Security Q&amp;A</button>
@@ -1229,9 +1237,11 @@
                                                 <input type="hidden" name="action" value="delete">
                                                 <button type="submit" class="hr-row-btn hr-row-btn--danger">Delete</button>
                                             </form>
+                                            {% endif %}
                                         </div>
                                     </td>
                                 </tr>
+                                {% endif %}
                                 {% endfor %}
                             </tbody>
                         </table>

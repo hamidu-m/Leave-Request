@@ -14,6 +14,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.views import PasswordChangeView
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
+from django.core.files.storage import default_storage
 from django.core.validators import EmailValidator
 from django.db import transaction
 from django.db.models import Q
@@ -121,6 +122,10 @@ DASHBOARD_TABS = {
 _email_validator = EmailValidator()
 
 
+def _is_protected_admin_account(target_user) -> bool:
+    return bool(getattr(target_user, "is_superuser", False))
+
+
 def _acquire_submission_lock(
     *,
     actor_id: int,
@@ -136,9 +141,13 @@ def _acquire_submission_lock(
     Return True if this submission can proceed; False if an identical submission
     was already recorded within ttl_seconds. Fails open if cache is unavailable.
     """
+    norm_type = str(leave_type or "").strip().lower()
+    norm_start = str(start_date or "").strip()
+    norm_end = str(end_date or "").strip()
+    norm_days = str(days or "").strip()
     key = (
         f"leave_submit_lock:{actor_id}:{action}:{target_user_id}:"
-        f"{leave_type}:{start_date}:{end_date}:{days}"
+        f"{norm_type}:{norm_start}:{norm_end}:{norm_days}"
     )
     try:
         return bool(cache.add(key, "1", timeout=ttl_seconds))
@@ -227,6 +236,17 @@ def _balance_cards(profile, requests_qs):
     return raw, cards
 
 
+def _delete_attachment_safely(attachment):
+    if not attachment:
+        return
+    file_field = getattr(attachment, "file", None)
+    storage = getattr(file_field, "storage", None) or default_storage
+    file_name = getattr(file_field, "name", "") or ""
+    attachment.delete()
+    if file_name:
+        transaction.on_commit(lambda name=file_name, st=storage: st.delete(name))
+
+
 def _save_leave_attachment(request, leave_req, uploaded_file, *, actor=None):
     if not uploaded_file:
         return None
@@ -240,7 +260,7 @@ def _save_leave_attachment(request, leave_req, uploaded_file, *, actor=None):
 
     existing = LeaveRequestAttachment.objects.filter(leave_request=leave_req).first()
     if existing:
-        existing.delete()
+        _delete_attachment_safely(existing)
 
     return LeaveRequestAttachment.objects.create(
         leave_request=leave_req,
@@ -730,38 +750,95 @@ verify_password_change_otp = change_password_with_questions
 
 
 def forgot_password_view(request):
+    username = (
+        (request.POST.get("username") if request.method == "POST" else request.GET.get("username"))
+        or ""
+    ).strip().lower()
+    step = (request.POST.get("step") or "lookup").strip().lower()
+
+    user = User.objects.filter(username__iexact=username).first() if username else None
+    sq = UserSecurityQuestions.objects.filter(user=user).first() if user else None
+
+    context = {
+        "username": username,
+        "security_questions": sq,
+        "questions_loaded": bool(user and sq),
+    }
+
     if request.method == "POST":
-        username = (request.POST.get("username") or "").strip()
-        pw1, pw2 = request.POST.get("new_password1", ""), request.POST.get("new_password2", "")
         locked, remaining = is_password_locked(request, username, scope="pw_reset")
         if locked:
             messages.error(request, _format_lockout_message(remaining))
-            return render(request, "leave/forgot_password.html", {"username": username}, status=429)
+            return render(request, "leave/forgot_password.html", context, status=429)
 
-        user = User.objects.filter(username__iexact=username).first()
-        if not user or pw1 != pw2:
-            record_failed_password(request, user.username if user else username, scope="pw_reset")
-            messages.error(request, "No account found with that username." if not user else "The two password fields didn't match.")
-            return render(request, "leave/forgot_password.html", {"username": username})
+        if not username:
+            messages.error(request, "Please enter your username.")
+            return render(request, "leave/forgot_password.html", context)
+
+        if step == "lookup":
+            if not user or not sq:
+                if user:
+                    record_failed_password(request, user.username, scope="pw_reset")
+                messages.error(
+                    request,
+                    "Unable to start security-question recovery for that account. Contact HR or an administrator if you need a reset.",
+                )
+                return render(request, "leave/forgot_password.html", context)
+
+            context["questions_loaded"] = True
+            return render(request, "leave/forgot_password.html", context)
+
+        ans1 = request.POST.get("answer_1", "")
+        ans2 = request.POST.get("answer_2", "")
+        ans3 = request.POST.get("answer_3", "")
+        pw1 = request.POST.get("new_password1", "")
+        pw2 = request.POST.get("new_password2", "")
+
+        if not all([ans1.strip(), ans2.strip(), ans3.strip()]):
+            messages.error(request, "Please answer all three security questions.")
+            return render(request, "leave/forgot_password.html", context)
+
+        if not user or not sq or not sq.verify_answers(ans1, ans2, ans3):
+            locked_now, remaining_now = record_failed_password(
+                request, user.username if user else username, scope="pw_reset"
+            )
+            msg = (
+                _format_lockout_message(remaining_now)
+                if locked_now
+                else "Security answers could not be verified."
+            )
+            messages.error(request, msg)
+            return render(
+                request,
+                "leave/forgot_password.html",
+                context,
+                status=429 if locked_now else 200,
+            )
+
+        if pw1 != pw2:
+            messages.error(request, "The two password fields didn't match.")
+            return render(request, "leave/forgot_password.html", context)
 
         try:
             validate_password(pw1, user=user)
         except ValidationError as exc:
             for err in exc.messages:
                 messages.error(request, err)
-            return render(request, "leave/forgot_password.html", {"username": username})
+            return render(request, "leave/forgot_password.html", context)
 
-        user.set_password(pw1)
-        user.save()
-        profile = getattr(user, "profile", None)
-        if profile and profile.must_change_password:
-            profile.must_change_password = False
-            profile.save(update_fields=["must_change_password"])
+        with transaction.atomic():
+            user.set_password(pw1)
+            user.save(update_fields=["password"])
+            profile = getattr(user, "profile", None)
+            if profile and profile.must_change_password:
+                profile.must_change_password = False
+                profile.save(update_fields=["must_change_password"])
+
         clear_failed_password(request, user.username, scope="pw_reset")
         messages.success(request, "Your password has been updated. You can now sign in.")
         return redirect("login")
 
-    return render(request, "leave/forgot_password.html")
+    return render(request, "leave/forgot_password.html", context)
 
 
 class ForcedPasswordChangeView(PasswordChangeView):
@@ -1095,7 +1172,7 @@ def cancel_request(request, pk):
     with transaction.atomic():
         attachment = getattr(leave_req, "attachment", None)
         if attachment:
-            attachment.delete()
+            _delete_attachment_safely(attachment)
         leave_req.delete()
 
     if previous_status == "pending":
@@ -1115,13 +1192,22 @@ def download_leave_attachment(request, leave_id):
     if not attachment or not attachment.file:
         return HttpResponse(status=404)
 
+    storage = getattr(attachment.file, "storage", None) or default_storage
+    if not storage.exists(attachment.file.name):
+        return HttpResponse(status=404)
+
     filename = attachment.original_name or os.path.basename(attachment.file.name)
     content_type = (
         attachment.content_type
         or mimetypes.guess_type(filename)[0]
         or "application/octet-stream"
     )
-    response = FileResponse(attachment.file.open("rb"), content_type=content_type)
+    try:
+        file_handle = attachment.file.open("rb")
+    except (FileNotFoundError, OSError):
+        return HttpResponse(status=404)
+
+    response = FileResponse(file_handle, content_type=content_type)
     disposition = "inline" if content_type == "application/pdf" or content_type.startswith("image/") else "attachment"
     response["Content-Disposition"] = f'{disposition}; filename="{filename}"'
     return response
@@ -1487,7 +1573,12 @@ def _merge_programs(raw_programs):
 
 @role_required("hr", "hr_head")
 def hr_dashboard(request):
-    agents = Profile.objects.filter(Q(role="agent") | Q(role_obj__slug="agent")).select_related("user", "role_obj").order_by("-id")
+    agents = (
+            Profile.objects.filter(Q(role="agent") | Q(role_obj__slug="agent"))
+            .exclude(user__is_superuser=True)
+            .select_related("user", "role_obj")
+            .order_by("-id")
+        )
     available_programs = list(agents.exclude(program__isnull=True).exclude(program="").values_list("program", flat=True).distinct().order_by("program"))
     available_sites = list(agents.exclude(site__isnull=True).exclude(site="").values_list("site", flat=True).distinct().order_by("site"))
     try:
@@ -1499,6 +1590,7 @@ def hr_dashboard(request):
     staff_roles = [r for r in STAFF_EDITABLE_ROLES if r != "hr" or can_manage_hr]
     managers_and_leads = (
         Profile.objects.filter(role__in=staff_roles)
+        .exclude(user__is_superuser=True)
         .select_related("user", "role_obj", "leave_supervisor")
         .prefetch_related("assigned_programs")
         .order_by("role", "user__username")
@@ -1875,6 +1967,9 @@ def hr_add_staff(request):
 @require_POST
 def hr_delete_user(request, user_id):
     target_user = get_object_or_404(User, id=user_id)
+    if _is_protected_admin_account(target_user):
+        messages.error(request, "Superuser accounts cannot be deleted by HR.")
+        return redirect_to_dashboard_tab(request, "hr_dashboard", "agent-list")
     if target_user.id == request.user.id:
         messages.error(request, "You cannot delete your own account.")
         return redirect_to_dashboard_tab(request, "hr_dashboard", "agent-list")
@@ -1895,6 +1990,9 @@ def hr_delete_user(request, user_id):
 @require_POST
 def hr_manage_user_status(request, user_id):
     target_user = get_object_or_404(User, id=user_id)
+    if _is_protected_admin_account(target_user):
+        messages.error(request, "Superuser accounts cannot be modified or deleted by HR.")
+        return redirect_to_dashboard_tab(request, "hr_dashboard", "agent-list")
     if target_user.id == request.user.id:
         messages.error(request, "You cannot modify or delete your own account.")
         return redirect_to_dashboard_tab(request, "hr_dashboard", "agent-list")
@@ -1973,6 +2071,9 @@ def hr_remove_supervisor(request, supervisor_id):
 @require_POST
 def hr_reset_security_questions(request, user_id):
     target_user = get_object_or_404(User, id=user_id)
+    if _is_protected_admin_account(target_user):
+        messages.error(request, "Superuser accounts cannot be modified or reset by HR.")
+        return redirect_to_dashboard_tab(request, "hr_dashboard", "agent-list")
     if target_user.id == request.user.id:
         messages.error(request, "You cannot reset your own security questions here.")
         return redirect_to_dashboard_tab(request, "hr_dashboard", "agent-list")
