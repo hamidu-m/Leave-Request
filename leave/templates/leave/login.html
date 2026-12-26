@@ -5,6 +5,40 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sign in — DeskEscape</title>
 <link rel="stylesheet" href="{% static 'leave/css/auth.css' %}">
+<style>
+  .password-field {
+    position: relative;
+    display: flex;
+    align-items: center;
+    width: 100%;
+  }
+
+  .password-field input[type="password"],
+  .password-field input[type="text"] {
+    width: 100%;
+    padding-right: 4.5rem;
+    box-sizing: border-box;
+  }
+
+  .password-toggle-btn {
+    position: absolute;
+    right: 0.5rem;
+    background: transparent;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    padding: 0.25rem 0.6rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: #334155;
+    cursor: pointer;
+    line-height: 1.2;
+  }
+
+  .password-toggle-btn:hover {
+    background: #f1f5f9;
+    color: #0f172a;
+  }
+</style>
 </head>
 <body>
   <main class="card card-wide">
@@ -53,7 +87,18 @@
 
         <div class="field">
           <label for="password">Password</label>
-          <input type="password" id="password" name="password" autocomplete="current-password" required>
+          <div class="password-field" data-password-field>
+            <input type="password" id="password" name="password" autocomplete="current-password" required>
+            <button
+              type="button"
+              class="password-toggle-btn"
+              data-password-toggle
+              aria-label="Show password"
+              aria-pressed="false"
+            >
+              Show
+            </button>
+          </div>
           {% for err in form.password.errors %}
             <div class="alert">{{ err }}</div>
           {% endfor %}
@@ -72,6 +117,39 @@
         this.value = this.value.replace(/[0-9]/g, "").toLowerCase();
       });
     }
+
+    function resetPasswordVisibility() {
+      document.querySelectorAll("[data-password-field]").forEach((container) => {
+        const input = container.querySelector("input[type='password'], input[type='text']");
+        const btn = container.querySelector("[data-password-toggle]");
+        if (input) input.type = "password";
+        if (btn) {
+          btn.textContent = "Show";
+          btn.setAttribute("aria-pressed", "false");
+          btn.setAttribute("aria-label", "Show password");
+        }
+      });
+    }
+
+    document.addEventListener("click", function (event) {
+      const btn = event.target.closest("[data-password-toggle]");
+      if (!btn) return;
+
+      const container = btn.closest("[data-password-field]");
+      const input = container
+        ? container.querySelector("input[type='password'], input[type='text']")
+        : null;
+      if (!input) return;
+
+      const reveal = input.type === "password";
+      input.type = reveal ? "text" : "password";
+      btn.textContent = reveal ? "Hide" : "Show";
+      btn.setAttribute("aria-pressed", reveal ? "true" : "false");
+      btn.setAttribute("aria-label", reveal ? "Hide password" : "Show password");
+    });
+
+    document.addEventListener("reset", resetPasswordVisibility);
+    window.addEventListener("pageshow", resetPasswordVisibility);
   </script>
 </body>
 </html>
