@@ -1,5 +1,5 @@
 :root {
-  --bg-page: rgb(243, 249, 248);
+  --bg-page: rgb(249, 250, 251);
   --bg-surface: rgb(255, 255, 255);
   --bg-subtle: rgb(232, 243, 241);
   --border-soft: rgb(212, 230, 227);
@@ -26,8 +26,8 @@
   --accent-sand-border: rgb(224, 159, 62);
   --accent-sand-text: rgb(124, 77, 9);
 
-  /* Balance cards: crisp slate-blue tint matching the selected UI */
-  --card-slate-bg: rgb(248, 250, 252);
+  /* Balance cards color */
+  --card-slate-bg: rgb(240, 249, 255);
   --card-slate-border: rgb(226, 232, 240);
   --card-slate-label: rgb(100, 116, 139);
   --card-slate-value: rgb(30, 41, 59);

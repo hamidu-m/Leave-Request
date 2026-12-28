@@ -6,113 +6,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Scheduler — Final Leave Approval</title>
     <link rel="stylesheet" href="{% static 'leave/css/approver.css' %}">
+    <link rel="stylesheet" href="{% static 'leave/css/workspace.css' %}">
     <style>
-      .sched-tabs-bar {
-        display: flex;
-        gap: 1.75rem;
-        border-bottom: 1px solid #e2e8f0;
-        margin: 1.25rem 0 1.25rem;
-        overflow-x: auto;
-      }
-
-      .sched-tab-btn {
-        position: relative;
-        background: none;
-        border: none;
-        padding: 0.75rem 0.25rem;
-        font-size: 0.95rem;
-        font-weight: 500;
-        color: #64748b;
-        cursor: pointer;
-        white-space: nowrap;
-        transition: color 0.15s ease;
-      }
-
-      .sched-tab-btn:hover {
-        color: #0f172a;
-      }
-
-      .sched-tab-btn.is-active {
-        color: #1d4ed8;
-        font-weight: 600;
-      }
-
-      .sched-tab-btn.is-active::after {
-        content: "";
-        position: absolute;
-        left: 0;
-        right: 0;
-        bottom: -1px;
-        height: 2.5px;
-        background: #1d4ed8;
-        border-radius: 2px 2px 0 0;
-      }
-
       .sched-tab-panel {
         display: none;
       }
 
       .sched-tab-panel.is-active {
         display: block;
-      }
-
-      .attachment-link {
-        color: #1d4ed8;
-        font-weight: 500;
-        text-decoration: none;
-        white-space: nowrap;
-      }
-
-      .attachment-link:hover {
-        text-decoration: underline;
-      }
-
-      .topbar .btn-secondary {
-        background: transparent;
-        color: #ffffff;
-        border: 1px solid rgba(255, 255, 255, 0.55);
-        border-radius: 6px;
-        padding: 0.35rem 0.75rem;
-        font-size: 0.82rem;
-        font-weight: 500;
-        white-space: nowrap;
-        transition: background 0.15s ease, color 0.15s ease;
-      }
-
-      .topbar .btn-secondary:hover {
-        background: rgba(255, 255, 255, 0.14);
-      }
-
-      .notif-bell-btn {
-        position: relative;
-        width: 38px;
-        height: 38px;
-        border-radius: 10px;
-        border: 1px solid rgba(255, 255, 255, 0.24);
-        background: rgba(255, 255, 255, 0.14);
-        color: #ffffff;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        cursor: pointer;
-        padding: 0;
-        transition: background 0.15s ease, border-color 0.15s ease;
-      }
-
-      .notif-bell-btn:hover {
-        background: rgba(255, 255, 255, 0.24);
-        border-color: rgba(255, 255, 255, 0.4);
-      }
-
-      .notif-bell-dot {
-        position: absolute;
-        top: 5px;
-        right: 5px;
-        width: 10px;
-        height: 10px;
-        border-radius: 999px;
-        background: #dc2626;
-        box-shadow: 0 0 0 2px rgb(30, 58, 138);
       }
     </style>
 </head>
@@ -183,185 +84,420 @@
         </div>
     </header>
 
-    <main class="container">
-        {% if profile.must_change_password %}
-        <div class="alerts">
-            <div class="alert error">
-                Password change required: please <a href="{% url 'change_password_with_questions' %}" style="color: inherit; font-weight: 700;">set a new password and 3 security questions</a>. You will stay signed in once verified.
+    <div class="workspace-shell">
+        <aside id="schedSidePane" class="side-pane" aria-label="Scheduler Navigation">
+            <div class="side-pane__header">
+                <span class="side-pane__title">Navigation</span>
+                <button type="button" id="schedSidePaneToggle" class="side-pane-toggle-btn" aria-expanded="true" aria-controls="schedSidePaneGroups" title="Toggle sidebar">
+                    &#9776;
+                </button>
             </div>
-        </div>
-        {% endif %}
 
-        {% if messages %}
-        <div class="alerts">
-            {% for message in messages %}
-                <div class="alert {{ message.tags }}">{{ message }}</div>
-            {% endfor %}
-        </div>
-        {% endif %}
-
-        <!-- KPI Summary Row -->
-        <section class="kpi-grid">
-            <div class="kpi-card highlight">
-                <span class="kpi-label">Awaiting Final Approval</span>
-                <strong class="kpi-value">{{ pending_final|length }}</strong>
-            </div>
-            <div class="kpi-card">
-                <span class="kpi-label">Confirmed Approved Leaves</span>
-                <strong class="kpi-value">{{ approved_leaves|length }}</strong>
-            </div>
-        </section>
-
-        <nav class="sched-tabs-bar" role="tablist" aria-label="Scheduler Dashboard Sections">
-            <button type="button" class="sched-tab-btn is-active" role="tab" aria-selected="true" data-tab="pending-final">
-                Pending Final Approval
-            </button>
-            <button type="button" class="sched-tab-btn" role="tab" aria-selected="false" data-tab="confirmed-leaves">
-                Confirmed &amp; Scheduled Leaves
-            </button>
-        </nav>
-
-        <!-- Tab 1: Layer 2 Queue: Forwarded by Operations Manager -->
-        <div id="tab-pending-final" class="sched-tab-panel is-active" role="tabpanel">
-            <section class="panel">
-                <div class="panel-header">
-                    <h2>Pending Final Approval (Stage 2)</h2>
-                    <span class="subtext">Requests already approved by an Operations Manager. Final approval deducts from the agent's balance.</span>
-                </div>
-
-                {% if pending_final %}
-                <div class="table-wrap">
-                    <table>
-                        <thead>
-                            <tr>
-                                <th>Agent</th>
-                                <th>Leave Type</th>
-                                <th>Date Range</th>
-                                <th>Calendar Days</th>
-                                <th>Attachment</th>
-                                <th>Ops Approver</th>
-                                <th>Ops Note</th>
-                                <th>Final Decision</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for req in pending_final %}
-                            <tr>
-                                <td><strong>{{ req.user.get_full_name|default:req.user.username }}</strong></td>
-                                <td>
-                                    <span class="tag">{{ req.get_leave_type_display }}</span>
-                                    {% if req.agent_comment %}
-                                        <div class="subtext" style="margin-top: 0.25rem;">Agent note: {{ req.agent_comment }}</div>
-                                    {% endif %}
-                                </td>
-                                <td>{{ req.start_date|date:"M d, Y" }} – {{ req.end_date|date:"M d, Y" }}</td>
-                                <td><strong>{{ req.days }}</strong></td>
-                                <td>
-                                    {% if req.attachment %}
-                                        <a href="{% url 'download_leave_attachment' req.pk %}" class="attachment-link" target="_blank" rel="noopener">
-                                            {{ req.attachment.original_name|default:"View file" }}
-                                        </a>
-                                    {% else %}
-                                        —
-                                    {% endif %}
-                                </td>
-                                <td>
-                                    {% if req.ops_reviewer %}
-                                        {{ req.ops_reviewer.get_full_name|default:req.ops_reviewer.username }}
-                                    {% else %}
-                                        —
-                                    {% endif %}
-                                </td>
-                                <td>{{ req.ops_note|default:"—" }}</td>
-                                <td>
-                                    <form method="post" action="{% url 'scheduler_review_leave' req.id %}" class="decision-form">
-                                        {% csrf_token %}
-                                        <input type="text" name="note" placeholder="Scheduler note..." class="note-input">
-                                        <button type="submit" name="action" value="approve" class="btn-approve">Final Approve</button>
-                                        <button type="submit" name="action" value="reject" class="btn-reject">Reject</button>
-                                    </form>
-                                </td>
-                            </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-                {% else %}
-                <p class="empty-state">No leave requests currently waiting for Scheduler final approval.</p>
-                {% endif %}
-            </section>
-        </div>
-
-        <!-- Tab 2: Confirmed & Scheduled Leaves -->
-        <div id="tab-confirmed-leaves" class="sched-tab-panel" role="tabpanel">
-            <section class="panel">
-                <div class="panel-header flex-between">
-                    <div>
-                        <h2>Confirmed &amp; Scheduled Leaves</h2>
-                        <span class="subtext">Leaves that have completed both Operations Manager and Scheduler approval.</span>
+            <div id="schedSidePaneGroups" role="tablist" aria-label="Scheduler Dashboard Sections">
+                <div class="side-group">
+                    <button type="button" class="side-group__toggle" aria-expanded="true">
+                        <span class="side-group__label">Approval Queue</span>
+                        <span class="side-group__chevron">&#9662;</span>
+                    </button>
+                    <div class="side-group__items">
+                        <button type="button" class="side-nav-btn is-active" role="tab" aria-selected="true" data-tab="pending-final" title="Pending Final Approval">
+                            <span class="side-nav-icon" aria-hidden="true">&#9203;</span>
+                            <span class="side-nav-label">Pending Final Approval ({{ pending_final|length }})</span>
+                        </button>
                     </div>
-                    <input type="search" id="approvedSearch" placeholder="Filter by agent..." class="search-input">
                 </div>
 
-                {% if approved_leaves %}
-                <div class="table-wrap">
-                    <table id="approvedTable">
-                        <thead>
-                            <tr>
-                                <th>Agent</th>
-                                <th>Type</th>
-                                <th>Date Range</th>
-                                <th>Calendar Days</th>
-                                <th>Attachment</th>
-                                <th>Ops Approver</th>
-                                <th>Scheduler Approver</th>
-                                <th>Scheduler Note</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for leave in approved_leaves %}
-                            <tr class="approved-row">
-                                <td><strong>{{ leave.user.get_full_name|default:leave.user.username }}</strong></td>
-                                <td><span class="tag">{{ leave.get_leave_type_display }}</span></td>
-                                <td>{{ leave.start_date|date:"M d, Y" }} – {{ leave.end_date|date:"M d, Y" }}</td>
-                                <td>{{ leave.days }}</td>
-                                <td>
-                                    {% if leave.attachment %}
-                                        <a href="{% url 'download_leave_attachment' leave.pk %}" class="attachment-link" target="_blank" rel="noopener">
-                                            {{ leave.attachment.original_name|default:"View file" }}
-                                        </a>
-                                    {% else %}
-                                        —
-                                    {% endif %}
-                                </td>
-                                <td>
-                                    {% if leave.ops_reviewer %}
-                                        {{ leave.ops_reviewer.get_full_name|default:leave.ops_reviewer.username }}
-                                    {% else %}
-                                        —
-                                    {% endif %}
-                                </td>
-                                <td>
-                                    {% if leave.scheduler_reviewer %}
-                                        {{ leave.scheduler_reviewer.get_full_name|default:leave.scheduler_reviewer.username }}
-                                    {% else %}
-                                        —
-                                    {% endif %}
-                                </td>
-                                <td>{{ leave.scheduler_note|default:"—" }}</td>
-                            </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
+                <div class="side-group">
+                    <button type="button" class="side-group__toggle" aria-expanded="true">
+                        <span class="side-group__label">Schedules &amp; History</span>
+                        <span class="side-group__chevron">&#9662;</span>
+                    </button>
+                    <div class="side-group__items">
+                        <button type="button" class="side-nav-btn" role="tab" aria-selected="false" data-tab="confirmed-leaves" title="Confirmed &amp; Scheduled Leaves">
+                            <span class="side-nav-icon" aria-hidden="true">&#10003;</span>
+                            <span class="side-nav-label">Confirmed &amp; Scheduled ({{ approved_leaves|length }})</span>
+                        </button>
+                        <button type="button" class="side-nav-btn" role="tab" aria-selected="false" data-tab="rejected-leaves" title="Rejected Leaves">
+                            <span class="side-nav-icon" aria-hidden="true">&#10005;</span>
+                            <span class="side-nav-label">Rejected Leaves ({{ rejected_leaves|length }})</span>
+                        </button>
+                        <button type="button" class="side-nav-btn" role="tab" aria-selected="false" data-tab="leave-history" title="Leave History">
+                            <span class="side-nav-icon" aria-hidden="true">&#128196;</span>
+                            <span class="side-nav-label">Leave History ({{ leave_history|length }})</span>
+                        </button>
+                    </div>
                 </div>
-                {% else %}
-                <p class="empty-state">No confirmed leaves recorded yet.</p>
-                {% endif %}
+            </div>
+        </aside>
+
+        <main class="container workspace-main">
+            {% if profile.must_change_password %}
+            <div class="alerts">
+                <div class="alert error">
+                    Password change required: please <a href="{% url 'change_password_with_questions' %}" style="color: inherit; font-weight: 700;">set a new password and 3 security questions</a>. You will stay signed in once verified.
+                </div>
+            </div>
+            {% endif %}
+
+            {% if messages %}
+            <div class="alerts">
+                {% for message in messages %}
+                    <div class="alert {{ message.tags }}">{{ message }}</div>
+                {% endfor %}
+            </div>
+            {% endif %}
+
+            <!-- KPI Summary Row -->
+            <section class="kpi-grid">
+                <div class="kpi-card highlight">
+                    <span class="kpi-label">Awaiting Final Approval</span>
+                    <strong class="kpi-value">{{ pending_final|length }}</strong>
+                </div>
+                <div class="kpi-card">
+                    <span class="kpi-label">Confirmed Approved Leaves</span>
+                    <strong class="kpi-value">{{ approved_leaves|length }}</strong>
+                </div>
             </section>
+
+            <!-- Tab 1: Layer 2 Queue: Forwarded by Operations Manager -->
+            <div id="tab-pending-final" class="sched-tab-panel is-active" role="tabpanel">
+                <section class="panel">
+                    <div class="panel-header">
+                        <h2>Pending Final Approval (Stage 2)</h2>
+                        <span class="subtext">Requests already approved by an Operations Manager. You can add a scheduler note before approving or rejecting.</span>
+                    </div>
+
+                    {% if pending_final %}
+                    <div class="table-wrap">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Agent</th>
+                                    <th>Leave Type &amp; Comments</th>
+                                    <th>Date Range</th>
+                                    <th>Calendar Days</th>
+                                    <th>Attachment</th>
+                                    <th>Ops Approver</th>
+                                    <th>Final Decision</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for req in pending_final %}
+                                <tr>
+                                    <td><strong>{{ req.user.get_full_name|default:req.user.username }}</strong></td>
+                                    <td>
+                                        <span class="tag">{{ req.get_leave_type_display }}</span>
+                                        {% if req.shared_comments %}
+                                            <div class="shared-comments-list">
+                                                {% for c in req.shared_comments %}
+                                                    <div>{{ c.text }}</div>
+                                                {% endfor %}
+                                            </div>
+                                        {% elif req.agent_comment %}
+                                            <div class="subtext" style="margin-top: 0.25rem;">{{ req.agent_comment }}</div>
+                                        {% endif %}
+                                    </td>
+                                    <td>{{ req.start_date|date:"M d, Y" }} – {{ req.end_date|date:"M d, Y" }}</td>
+                                    <td><strong>{{ req.days }}</strong></td>
+                                    <td>
+                                        {% if req.attachment %}
+                                            <a href="{% url 'download_leave_attachment' req.pk %}" class="attachment-link" target="_blank" rel="noopener">
+                                                {{ req.attachment.original_name|default:"View file" }}
+                                            </a>
+                                        {% else %}
+                                            —
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        {% if req.ops_reviewer %}
+                                            {{ req.ops_reviewer.get_full_name|default:req.ops_reviewer.username }}
+                                        {% else %}
+                                            —
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        <form method="post" action="{% url 'scheduler_review_leave' req.id %}" class="decision-form">
+                                            {% csrf_token %}
+                                            <input type="hidden" name="return_tab" value="pending">
+                                            <input type="text" name="note" value="{{ req.scheduler_note }}" placeholder="Scheduler note..." class="note-input">
+                                            <button type="submit" name="action" value="approve" class="btn-approve">Final Approve</button>
+                                            <button type="submit" name="action" value="reject" class="btn-reject">Reject</button>
+                                        </form>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                    <p class="empty-state">No leave requests currently waiting for Scheduler final approval.</p>
+                    {% endif %}
+                </section>
+            </div>
+
+            <!-- Tab 2: Confirmed & Scheduled Leaves -->
+            <div id="tab-confirmed-leaves" class="sched-tab-panel" role="tabpanel">
+                <section class="panel">
+                    <div class="panel-header flex-between">
+                        <div>
+                            <h2>Confirmed &amp; Scheduled Leaves</h2>
+                            <span class="subtext">Leaves that have completed approval. You can add or edit scheduler comments anytime.</span>
+                        </div>
+                        <input type="search" id="approvedSearch" placeholder="Filter by agent..." class="search-input">
+                    </div>
+
+                    {% if approved_leaves %}
+                    <div class="table-wrap">
+                        <table id="approvedTable">
+                            <thead>
+                                <tr>
+                                    <th>Agent</th>
+                                    <th>Type &amp; Comments</th>
+                                    <th>Date Range</th>
+                                    <th>Calendar Days</th>
+                                    <th>Attachment</th>
+                                    <th>Ops Approver</th>
+                                    <th>Scheduler Approver</th>
+                                    <th>Scheduler Note</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for leave in approved_leaves %}
+                                <tr class="approved-row">
+                                    <td><strong>{{ leave.user.get_full_name|default:leave.user.username }}</strong></td>
+                                    <td>
+                                        <span class="tag">{{ leave.get_leave_type_display }}</span>
+                                        {% if leave.shared_comments %}
+                                            <div class="shared-comments-list">
+                                                {% for c in leave.shared_comments %}
+                                                    <div>{{ c.text }}</div>
+                                                {% endfor %}
+                                            </div>
+                                        {% endif %}
+                                    </td>
+                                    <td>{{ leave.start_date|date:"M d, Y" }} – {{ leave.end_date|date:"M d, Y" }}</td>
+                                    <td>{{ leave.days }}</td>
+                                    <td>
+                                        {% if leave.attachment %}
+                                            <a href="{% url 'download_leave_attachment' leave.pk %}" class="attachment-link" target="_blank" rel="noopener">
+                                                {{ leave.attachment.original_name|default:"View file" }}
+                                            </a>
+                                        {% else %}
+                                            —
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        {% if leave.ops_reviewer %}
+                                            {{ leave.ops_reviewer.get_full_name|default:leave.ops_reviewer.username }}
+                                        {% else %}
+                                            —
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        {% if leave.scheduler_reviewer %}
+                                            {{ leave.scheduler_reviewer.get_full_name|default:leave.scheduler_reviewer.username }}
+                                        {% else %}
+                                            —
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        <form method="post" action="{% url 'scheduler_update_leave_comment' leave.id %}" class="inline-comment-form">
+                                            {% csrf_token %}
+                                            <input type="hidden" name="return_tab" value="approved">
+                                            <input type="text" name="note" value="{{ leave.scheduler_note }}" placeholder="Add or edit scheduler note..." class="note-input">
+                                            <button type="submit" class="btn-approve">Save Comment</button>
+                                        </form>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                    <p class="empty-state">No confirmed leaves recorded yet.</p>
+                    {% endif %}
+                </section>
+            </div>
+
+            <!-- Tab 3: Rejected Leaves -->
+            <div id="tab-rejected-leaves" class="sched-tab-panel" role="tabpanel">
+                <section class="panel">
+                    <div class="panel-header">
+                        <h2>Rejected Leaves</h2>
+                        <span class="subtext">Add or update scheduler comments on rejected leave requests.</span>
+                    </div>
+
+                    {% if rejected_leaves %}
+                    <div class="table-wrap">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Agent</th>
+                                    <th>Type &amp; Comments</th>
+                                    <th>Date Range</th>
+                                    <th>Calendar Days</th>
+                                    <th>Scheduler Note</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for leave in rejected_leaves %}
+                                <tr>
+                                    <td><strong>{{ leave.user.get_full_name|default:leave.user.username }}</strong></td>
+                                    <td>
+                                        <span class="tag">{{ leave.get_leave_type_display }}</span>
+                                        {% if leave.shared_comments %}
+                                            <div class="shared-comments-list">
+                                                {% for c in leave.shared_comments %}
+                                                    <div>{{ c.text }}</div>
+                                                {% endfor %}
+                                            </div>
+                                        {% endif %}
+                                    </td>
+                                    <td>{{ leave.start_date|date:"M d, Y" }} – {{ leave.end_date|date:"M d, Y" }}</td>
+                                    <td>{{ leave.days }}</td>
+                                    <td>
+                                        <form method="post" action="{% url 'scheduler_update_leave_comment' leave.id %}" class="inline-comment-form">
+                                            {% csrf_token %}
+                                            <input type="hidden" name="return_tab" value="approved">
+                                            <input type="text" name="note" value="{{ leave.scheduler_note }}" placeholder="Add or edit scheduler note..." class="note-input">
+                                            <button type="submit" class="btn-approve">Save Comment</button>
+                                        </form>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                    <p class="empty-state">No rejected leaves available here.</p>
+                    {% endif %}
+                </section>
+            </div>
+
+            <!-- Tab 4: Leave History (All Approved & Rejected Leaves) -->
+            <div id="tab-leave-history" class="sched-tab-panel" role="tabpanel">
+                <section class="panel">
+                    <div class="panel-header flex-between">
+                        <div>
+                            <h2>Leave History</h2>
+                            <span class="subtext">All approved and rejected leave requests in your assigned programs. Edit Scheduler comments anytime.</span>
+                        </div>
+                        <input type="search" id="schedHistorySearch" placeholder="Filter by agent or status..." class="search-input">
+                    </div>
+
+                    {% if leave_history %}
+                    <div class="table-wrap">
+                        <table id="schedHistoryTable">
+                            <thead>
+                                <tr>
+                                    <th>Agent</th>
+                                    <th>Type &amp; Comments</th>
+                                    <th>Date Range</th>
+                                    <th>Calendar Days</th>
+                                    <th>Attachment</th>
+                                    <th>Status</th>
+                                    <th>Scheduler Note</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for leave in leave_history %}
+                                <tr class="sched-history-row">
+                                    <td><strong>{{ leave.user.get_full_name|default:leave.user.username }}</strong></td>
+                                    <td>
+                                        <span class="tag">{{ leave.get_leave_type_display }}</span>
+                                        {% if leave.shared_comments %}
+                                            <div class="shared-comments-list">
+                                                {% for c in leave.shared_comments %}
+                                                    <div>{{ c.text }}</div>
+                                                {% endfor %}
+                                            </div>
+                                        {% endif %}
+                                    </td>
+                                    <td>{{ leave.start_date|date:"M d, Y" }} – {{ leave.end_date|date:"M d, Y" }}</td>
+                                    <td>{{ leave.days }}</td>
+                                    <td>
+                                        {% if leave.attachment %}
+                                            <a href="{% url 'download_leave_attachment' leave.pk %}" class="attachment-link" target="_blank" rel="noopener">
+                                                {{ leave.attachment.original_name|default:"View file" }}
+                                            </a>
+                                        {% else %}
+                                            —
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        <span class="status-badge {% if leave.status == 'approved' %}status-badge--approved{% elif leave.status == 'rejected' %}status-badge--rejected{% endif %}">
+                                            {{ leave.get_status_display }}
+                                        </span>
+                                    </td>
+                                    <td>
+                                        <form method="post" action="{% url 'scheduler_update_leave_comment' leave.id %}" class="inline-comment-form">
+                                            {% csrf_token %}
+                                            <input type="hidden" name="return_tab" value="history">
+                                            <input type="text" name="note" value="{{ leave.scheduler_note }}" placeholder="Add or edit scheduler note..." class="note-input">
+                                            <button type="submit" class="btn-approve">Save Comment</button>
+                                        </form>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                    <p class="empty-state">No approved or rejected leaves recorded yet.</p>
+                    {% endif %}
+                </section>
+            </div>
+        </main>
+    </div>
+
+    <!-- Shared In-Page Confirmation Modal -->
+    <div id="appConfirmModal" class="filter-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="appConfirmTitle">
+      <div class="filter-modal" style="max-width: 440px;">
+        <div class="filter-modal__header">
+          <h2 id="appConfirmTitle">Please confirm</h2>
+          <button type="button" id="appConfirmCloseBtn" class="filter-modal__close" aria-label="Close">&times;</button>
         </div>
-    </main>
+        <div id="appConfirmBody" style="padding: 1.15rem 1.25rem; display: flex; flex-direction: column; gap: 0.45rem; white-space: pre-line;"></div>
+        <div class="filter-modal__footer">
+          <button type="button" id="appConfirmCancelBtn" class="modal-btn-outline">Cancel</button>
+          <button type="button" id="appConfirmOkBtn" class="modal-btn-primary">OK</button>
+        </div>
+      </div>
+    </div>
 
     <script>
+        (function () {
+          const pane = document.getElementById("schedSidePane");
+          const toggleBtn = document.getElementById("schedSidePaneToggle");
+          const COLLAPSE_KEY = "leave_side_pane_collapsed:sched:{{ request.user.id|default:'anon' }}";
+
+          if (pane && toggleBtn) {
+            try {
+              if (sessionStorage.getItem(COLLAPSE_KEY) === "1") {
+                pane.classList.add("is-collapsed");
+                toggleBtn.setAttribute("aria-expanded", "false");
+              }
+            } catch (_) {}
+
+            toggleBtn.addEventListener("click", () => {
+              const collapsed = pane.classList.toggle("is-collapsed");
+              toggleBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+              try {
+                sessionStorage.setItem(COLLAPSE_KEY, collapsed ? "1" : "0");
+              } catch (_) {}
+            });
+          }
+
+          document.querySelectorAll(".side-group__toggle").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const group = btn.closest(".side-group");
+              if (!group) return;
+              const isCollapsed = group.classList.toggle("is-collapsed");
+              btn.setAttribute("aria-expanded", isCollapsed ? "false" : "true");
+            });
+          });
+        })();
+
         const searchInput = document.getElementById("approvedSearch");
         if (searchInput) {
             searchInput.addEventListener("input", function (e) {
@@ -373,11 +509,79 @@
             });
         }
 
-        (function () {
-          const buttons = document.querySelectorAll(".sched-tab-btn");
-          const panels = document.querySelectorAll(".sched-tab-panel");
+        document.getElementById("schedHistorySearch")?.addEventListener("input", function (e) {
+            const term = e.target.value.toLowerCase();
+            document.querySelectorAll("#schedHistoryTable .sched-history-row").forEach(row => {
+                row.style.display = row.innerText.toLowerCase().includes(term) ? "" : "none";
+            });
+        });
 
-          function activateTab(tabName, updateHash = true) {
+        (function () {
+          const STORAGE_KEY = "leave_dashboard_active_tab:sched:{{ request.user.id|default:'anon' }}";
+          const DEFAULT_TAB = "pending-final";
+
+          const UI_TO_BACKEND = {
+            "pending-final": "pending",
+            "confirmed-leaves": "approved",
+            "rejected-leaves": "approved",
+            "leave-history": "history",
+          };
+          const BACKEND_TO_UI = {
+            "pending": "pending-final",
+            "approved": "confirmed-leaves",
+            "history": "leave-history",
+            "pending-final": "pending-final",
+            "confirmed-leaves": "confirmed-leaves",
+            "rejected-leaves": "rejected-leaves",
+            "leave-history": "leave-history",
+          };
+
+          const buttons = Array.from(document.querySelectorAll(".side-nav-btn"));
+          const panels = Array.from(document.querySelectorAll(".sched-tab-panel"));
+          const validTabs = new Set(buttons.map((b) => b.dataset.tab));
+
+          function normalizeTab(raw) {
+            if (!raw) return null;
+            const cleaned = String(raw).replace(/^#/, "").trim();
+            if (validTabs.has(cleaned)) return cleaned;
+            return BACKEND_TO_UI[cleaned] || null;
+          }
+
+          function readSavedTab() {
+            const fromHash = normalizeTab(window.location.hash);
+            if (fromHash) return fromHash;
+            try {
+              const fromStorage = normalizeTab(sessionStorage.getItem(STORAGE_KEY));
+              if (fromStorage) return fromStorage;
+            } catch (_) {}
+            return DEFAULT_TAB;
+          }
+
+          function syncFormsReturnTab(uiTab) {
+            const backendTab = UI_TO_BACKEND[uiTab] || "pending";
+            document.querySelectorAll("form").forEach((form) => {
+              if (
+                form.classList.contains("logout-form") ||
+                form.classList.contains("decision-form") ||
+                form.classList.contains("inline-comment-form")
+              ) {
+                return;
+              }
+              const action = form.getAttribute("action") || "";
+              if (action.includes("logout")) return;
+              let input = form.querySelector('input[name="return_tab"]');
+              if (!input) {
+                input = document.createElement("input");
+                input.type = "hidden";
+                input.name = "return_tab";
+                form.appendChild(input);
+              }
+              input.value = backendTab;
+            });
+          }
+
+          function activateTab(rawTab, { updateHash = true, persist = true } = {}) {
+            const tabName = normalizeTab(rawTab) || DEFAULT_TAB;
             const targetPanel = document.getElementById("tab-" + tabName);
             if (!targetPanel) return;
 
@@ -391,19 +595,31 @@
               panel.classList.toggle("is-active", panel.id === "tab-" + tabName);
             });
 
+            if (persist) {
+              try {
+                sessionStorage.setItem(STORAGE_KEY, tabName);
+              } catch (_) {}
+            }
+
             if (updateHash && window.location.hash !== "#" + tabName) {
               history.replaceState(null, "", "#" + tabName);
             }
+            syncFormsReturnTab(tabName);
           }
 
           buttons.forEach((btn) => {
-            btn.addEventListener("click", () => activateTab(btn.dataset.tab));
+            btn.addEventListener("click", () => {
+              activateTab(btn.dataset.tab, { updateHash: true, persist: true });
+            });
           });
 
-          const initialHash = window.location.hash.replace(/^#/, "");
-          if (["pending-final", "confirmed-leaves"].includes(initialHash)) {
-            activateTab(initialHash, false);
-          }
+          window.addEventListener("hashchange", () => {
+            const next = normalizeTab(window.location.hash);
+            if (next) activateTab(next, { updateHash: false, persist: true });
+          });
+
+          const initialTab = readSavedTab();
+          activateTab(initialTab, { updateHash: Boolean(window.location.hash), persist: true });
         })();
     </script>
     <script>
@@ -433,6 +649,71 @@
             setOpen(false);
           }
         });
+      })();
+    </script>
+    <script>
+      (function () {
+        const modal = document.getElementById("appConfirmModal");
+        const titleEl = document.getElementById("appConfirmTitle");
+        const bodyEl = document.getElementById("appConfirmBody");
+        const okBtn = document.getElementById("appConfirmOkBtn");
+        const cancelBtn = document.getElementById("appConfirmCancelBtn");
+        const closeBtn = document.getElementById("appConfirmCloseBtn");
+        if (!modal || !okBtn || !bodyEl) return;
+
+        let pendingForm = null;
+        let pendingSubmitter = null;
+        let lastFocused = null;
+
+        function closeModal() {
+          modal.style.display = "none";
+          pendingForm = null;
+          pendingSubmitter = null;
+          if (lastFocused && typeof lastFocused.focus === "function") lastFocused.focus();
+          lastFocused = null;
+        }
+
+        document.addEventListener("submit", (e) => {
+          const form = e.target;
+          if (!(form instanceof HTMLFormElement)) return;
+          if (form.dataset.confirmBypass === "1") {
+            form.dataset.confirmBypass = "";
+            return;
+          }
+          const msg = form.getAttribute("data-confirm");
+          if (!msg) return;
+
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          lastFocused = document.activeElement;
+          pendingForm = form;
+          pendingSubmitter = e.submitter || form.querySelector('button[type="submit"]');
+          if (titleEl) titleEl.textContent = form.dataset.confirmTitle || "Please confirm";
+          bodyEl.textContent = msg;
+          okBtn.className = form.dataset.confirmDanger === "1" ? "modal-btn-danger" : "modal-btn-primary";
+          modal.style.display = "flex";
+          okBtn.focus();
+        }, true);
+
+        okBtn.addEventListener("click", () => {
+          if (!pendingForm) return;
+          const form = pendingForm;
+          const submitter = pendingSubmitter;
+          closeModal();
+          form.dataset.confirmBypass = "1";
+          if (submitter && typeof form.requestSubmit === "function") {
+            form.requestSubmit(submitter);
+          } else if (typeof form.requestSubmit === "function") {
+            form.requestSubmit();
+          } else {
+            form.submit();
+          }
+        });
+
+        cancelBtn?.addEventListener("click", closeModal);
+        closeBtn?.addEventListener("click", closeModal);
+        modal.addEventListener("click", (e) => { if (e.target === modal) closeModal(); });
+        document.addEventListener("keydown", (e) => { if (e.key === "Escape" && modal.style.display !== "none") closeModal(); });
       })();
     </script>
 </body>

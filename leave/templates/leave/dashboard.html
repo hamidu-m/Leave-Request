@@ -9,154 +9,13 @@
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,
       400..700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{% static 'leave/css/dashboard.css' %}">
+    <link rel="stylesheet" href="{% static 'leave/css/workspace.css' %}">
     <style>
-      .agent-tabs-bar {
-        display: flex;
-        gap: 1.75rem;
-        border-bottom: 1px solid #e2e8f0;
-        margin: 1.25rem 0 1.25rem;
-        overflow-x: auto;
-      }
-
-      .agent-tab-btn {
-        position: relative;
-        background: none;
-        border: none;
-        padding: 0.75rem 0.25rem;
-        font-size: 0.95rem;
-        font-weight: 500;
-        color: #64748b;
-        cursor: pointer;
-        white-space: nowrap;
-        transition: color 0.15s ease;
-      }
-
-      .agent-tab-btn:hover {
-        color: #0f172a;
-      }
-
-      .agent-tab-btn.is-active {
-        color: #1d4ed8;
-        font-weight: 600;
-      }
-
-      .agent-tab-btn.is-active::after {
-        content: "";
-        position: absolute;
-        left: 0;
-        right: 0;
-        bottom: -1px;
-        height: 2.5px;
-        background: #1d4ed8;
-        border-radius: 2px 2px 0 0;
-      }
-
       .agent-tab-panel {
         display: none;
       }
 
       .agent-tab-panel.is-active {
-        display: block;
-      }
-
-      .top-navbar .btn-secondary {
-        background: transparent;
-        color: #ffffff;
-        border: 1px solid rgba(255, 255, 255, 0.55);
-        border-radius: 6px;
-        padding: 6px 12px;
-        font-size: 0.85rem;
-        font-weight: 500;
-        white-space: nowrap;
-        transition: background 0.15s ease, color 0.15s ease;
-      }
-
-      .top-navbar .btn-secondary:hover {
-        background: rgba(255, 255, 255, 0.14);
-      }
-
-      .notif-bell-btn {
-        position: relative;
-        width: 38px;
-        height: 38px;
-        border-radius: 10px;
-        border: 1px solid rgba(255, 255, 255, 0.24);
-        background: rgba(255, 255, 255, 0.14);
-        color: #ffffff;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        cursor: pointer;
-        padding: 0;
-        transition: background 0.15s ease, border-color 0.15s ease;
-      }
-
-      .notif-bell-btn:hover {
-        background: rgba(255, 255, 255, 0.24);
-        border-color: rgba(255, 255, 255, 0.4);
-      }
-
-      .notif-bell-dot {
-        position: absolute;
-        top: 5px;
-        right: 5px;
-        width: 10px;
-        height: 10px;
-        border-radius: 999px;
-        background: #dc2626;
-        box-shadow: 0 0 0 2px rgb(30, 58, 138);
-      }
-
-      .history-table {
-        min-width: 720px;
-      }
-
-      .attachment-help {
-        font-size: 0.82rem;
-        color: #64748b;
-        margin-top: 0.35rem;
-      }
-
-      .attachment-link {
-        color: #1d4ed8;
-        font-weight: 500;
-        text-decoration: none;
-        white-space: nowrap;
-      }
-
-      .attachment-link:hover {
-        text-decoration: underline;
-      }
-
-      .reject-note-wrap {
-        position: relative;
-        display: inline-flex;
-        align-items: center;
-        flex-shrink: 0;
-      }
-
-      .reject-note-tooltip {
-        display: none;
-        position: absolute;
-        left: -140px;
-        top: -50px;
-        min-width: calc(100% + 16px);
-        width: max-content;
-        max-width: 340px;
-        z-index: 300;
-        padding: 0.55rem 0.7rem;
-        border-radius: 6px;
-        background: var(--tooltip-bg);
-        color: var(--tooltip-text);
-        font-size: 0.8rem;
-        line-height: 1.4;
-        box-shadow: 0 8px 20px rgba(15, 76, 92, 0.24);
-        white-space: normal;
-        pointer-events: none;
-      }
-
-      .reject-note-wrap:hover .reject-note-tooltip,
-      .reject-note-wrap:focus-within .reject-note-tooltip {
         display: block;
       }
     </style>
@@ -235,190 +94,266 @@
       <div class="dashboard-label">Application dashboard</div>
     </div>
 
-    <main class="main-layout">
-
-      <h1 class="welcome-heading">Hi, {{ greeting_name }}!</h1>
-      <p class="welcome-subtext">Welcome to DeskEscape — manage your leave requests and check approvals.</p>
-
-      {% if profile.must_change_password %}
-        <div class="flash flash-error">
-          Password change required: please <a href="{% url 'change_password_with_questions' %}" style="color: inherit; font-weight: 700;">set a new password and 3 security questions</a>. You will stay signed in once verified.
+    <div class="workspace-shell">
+      <aside id="agentSidePane" class="side-pane" aria-label="Agent Navigation">
+        <div class="side-pane__header">
+          <span class="side-pane__title">Navigation</span>
+          <button type="button" id="agentSidePaneToggle" class="side-pane-toggle-btn" aria-expanded="true" aria-controls="agentSidePaneGroups" title="Toggle sidebar">
+            &#9776;
+          </button>
         </div>
-      {% endif %}
 
-      <div class="policy-notice">
-        <strong>Leave Request Guidelines:</strong>
-        Please submit your leave requests at least 2 weeks in advance.
-      </div>
-
-      {% for message in messages %}
-        <div class="flash {% if message.tags == 'error' %}flash-error{% else %}flash-success{% endif %}">{{ message }}</div>
-      {% endfor %}
-
-      <nav class="agent-tabs-bar" role="tablist" aria-label="Agent Dashboard Sections">
-        {% if caps.view_own_balances or caps.book_own_leave or profile.role == 'agent' or request.user.is_superuser %}
-        <button type="button" class="agent-tab-btn is-active" role="tab" aria-selected="true" data-tab="home">
-          Home
-        </button>
-        {% endif %}
-        {% if caps.book_own_leave or request.user.is_superuser %}
-        <button type="button" class="agent-tab-btn"
-                role="tab"
-                aria-selected="false"
-                data-tab="book-leave">
-          Book Leave Request
-        </button>
-        {% endif %}
-        <button type="button" class="agent-tab-btn {% if not caps.view_own_balances and not caps.book_own_leave and profile.role != 'agent' and not request.user.is_superuser %}is-active{% endif %}"
-                role="tab"
-                aria-selected="{% if not caps.view_own_balances and not caps.book_own_leave and profile.role != 'agent' and not request.user.is_superuser %}true{% else %}false{% endif %}"
-                data-tab="leave-history">
-          Leave History
-        </button>
-      </nav>
-
-      <!-- Tab 1: Home (Leave Balance Cards) -->
-      {% if caps.view_own_balances or caps.book_own_leave or profile.role == 'agent' or request.user.is_superuser %}
-      <div id="tab-home" class="agent-tab-panel is-active" role="tabpanel">
-        <div class="container-style">
-          {% for b in balances %}
-          <div class="card-btn">
-            <div class="card-title">{{ b.label }}</div>
-            <div class="metrics-row">
-              <div class="metric">Available <strong class="text-green">{{ b.available|floatformat:"-2" }} Day{{ b.available|pluralize }}</strong></div>
-              <div class="metric">Used <strong class="text-grey">{{ b.used }} Day{{ b.used|pluralize }}</strong></div>
+        <div id="agentSidePaneGroups" role="tablist" aria-label="Agent Dashboard Sections">
+          {% if caps.view_own_balances or caps.book_own_leave or profile.role == 'agent' or request.user.is_superuser %}
+          <div class="side-group">
+            <button type="button" class="side-group__toggle" aria-expanded="true">
+              <span class="side-group__label">Overview</span>
+              <span class="side-group__chevron">&#9662;</span>
+            </button>
+            <div class="side-group__items">
+              <button type="button" class="side-nav-btn is-active" role="tab" aria-selected="true" data-tab="home" title="Home &amp; Balances">
+                <span class="side-nav-icon" aria-hidden="true">&#8962;</span>
+                <span class="side-nav-label">Home</span>
+              </button>
             </div>
           </div>
-          {% endfor %}
-        </div>
-      </div>
-      {% endif %}
-
-      <!-- Tab 2: Book Leave Request -->
-      {% if caps.book_own_leave or request.user.is_superuser %}
-      <div id="tab-book-leave" class="agent-tab-panel" role="tabpanel">
-        <div class="form-panel">
-          <div class="form-panel-header">BOOK LEAVE REQUEST</div>
-
-          <form method="post" action="{% url 'dashboard' %}" enctype="multipart/form-data">
-            {% csrf_token %}
-            <div class="form-panel-body">
-
-              {% for error in form.non_field_errors %}
-                <div class="flash flash-error" style="margin-bottom:0;">{{ error }}</div>
-              {% endfor %}
-              {% for field in form %}{% for error in field.errors %}
-                <div class="flash flash-error" style="margin-bottom:0;">{{ field.label }}: {{ error }}</div>
-              {% endfor %}{% endfor %}
-
-              <div class="form-row">
-                <label for="{{ form.leave_type.id_for_label }}">Leave Type</label>
-                {{ form.leave_type }}
-              </div>
-
-              <div class="form-row">
-                <label for="{{ form.start_date.id_for_label }}">Leave Dates</label>
-                <div class="date-range-container">
-                  {{ form.start_date }}
-                  <span class="date-separator">to</span>
-                  {{ form.end_date }}
-                </div>
-              </div>
-
-              <div class="form-row">
-                <label for="{{ form.agent_comment.id_for_label }}">Comment (Optional)</label>
-                {{ form.agent_comment }}
-              </div>
-
-              {% if caps.attach_leave_files or request.user.is_superuser %}
-              <div class="form-row">
-                <label for="{{ form.attachment.id_for_label }}">Attachment (Optional)</label>
-                <div>
-                  {{ form.attachment }}
-                  <div class="attachment-help">{{ form.attachment.help_text }}</div>
-                </div>
-              </div>
-              {% endif %}
-
-              <div class="form-row">
-                <div class="form-action-row">
-                  <button type="submit" class="btn-generate">Submit Request</button>
-                </div>
-              </div>
-
-            </div>
-          </form>
-        </div>
-      </div>
-      {% endif %}
-
-      <!-- Tab 3: Leave History -->
-      <div id="tab-leave-history" class="agent-tab-panel {% if not caps.view_own_balances and not caps.book_own_leave and profile.role != 'agent' and not request.user.is_superuser %}is-active{% endif %}" role="tabpanel">
-        <div class="form-panel">
-          <div class="form-panel-header">LEAVE HISTORY</div>
-          {% if history %}
-          <div class="table-wrap">
-            <table class="history-table">
-              <thead>
-                <tr><th>Type</th><th>From</th><th>To</th><th>Calendar days</th><th>Attachment</th><th>Status</th><th>Action</th></tr>
-              </thead>
-              <tbody>
-                {% for r in history %}
-                <tr>
-                  <td>{{ r.get_leave_type_display }}</td>
-                  <td>{{ r.start_date|date:"d M Y" }}</td>
-                  <td>{{ r.end_date|date:"d M Y" }}</td>
-                  <td>{{ r.days }}</td>
-                  <td>
-                    {% if r.attachment %}
-                      <a href="{% url 'download_leave_attachment' r.pk %}" class="attachment-link" target="_blank" rel="noopener">
-                        {{ r.attachment.original_name|default:"View file" }}
-                      </a>
-                    {% else %}
-                      <span style="color:#94a3b8;">—</span>
-                    {% endif %}
-                  </td>
-                  <td>
-                    {% if r.status == 'rejected' and r.ops_note or r.status == 'rejected' and r.scheduler_note %}
-                      <span class="reject-note-wrap" tabindex="0">
-                        <span class="badge badge-{{ r.status }}">{{ r.get_status_display }}</span>
-                        <span class="reject-note-tooltip" role="tooltip">
-                          {% if r.ops_note %}<div><strong>Ops Note:</strong> {{ r.ops_note }}</div>{% endif %}
-                          {% if r.scheduler_note %}<div><strong>Scheduler Note:</strong> {{ r.scheduler_note }}</div>{% endif %}
-                        </span>
-                      </span>
-                    {% else %}
-                      <span class="badge badge-{{ r.status }}">{{ r.get_status_display }}</span>
-                    {% endif %}
-                  </td>
-                  <td>
-                    {% if r.status == 'pending' or r.status == 'rejected' or r.status == 'cancelled' or r.status == 'approved' %}
-                      {% if not caps or caps.cancel_own_leave or request.user.is_superuser or profile.role == 'agent' %}
-                      <form method="post" action="{% url 'cancel_request' r.pk %}" style="margin:0;" onsubmit="return confirm('Delete this leave request from your history?');">
-                        {% csrf_token %}
-                        <button type="submit" class="btn-cancel">Delete</button>
-                      </form>
-                      {% endif %}
-                    {% else %}
-                      <span style="color:#94a3b8;">—</span>
-                    {% endif %}
-                  </td>
-                </tr>
-                {% endfor %}
-              </tbody>
-            </table>
-          </div>
-          {% else %}
-            <div class="history-empty">You haven't booked any leave yet.</div>
           {% endif %}
+
+          <div class="side-group">
+            <button type="button" class="side-group__toggle" aria-expanded="true">
+              <span class="side-group__label">Leave Management</span>
+              <span class="side-group__chevron">&#9662;</span>
+            </button>
+            <div class="side-group__items">
+              {% if caps.book_own_leave or request.user.is_superuser %}
+              <button type="button" class="side-nav-btn" role="tab" aria-selected="false" data-tab="book-leave" title="Book Leave Request">
+                <span class="side-nav-icon" aria-hidden="true">&#43;</span>
+                <span class="side-nav-label">Book Leave Request</span>
+              </button>
+              {% endif %}
+              <button type="button" class="side-nav-btn {% if not caps.view_own_balances and not caps.book_own_leave and profile.role != 'agent' and not request.user.is_superuser %}is-active{% endif %}"
+                      role="tab"
+                      aria-selected="{% if not caps.view_own_balances and not caps.book_own_leave and profile.role != 'agent' and not request.user.is_superuser %}true{% else %}false{% endif %}"
+                      data-tab="leave-history"
+                      title="Leave History">
+                <span class="side-nav-icon" aria-hidden="true">&#128196;</span>
+                <span class="side-nav-label">Leave History</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <main class="main-layout workspace-main">
+
+        <h1 class="welcome-heading">Hi, {{ greeting_name }}!</h1>
+        <p class="welcome-subtext">Welcome to DeskEscape — manage your leave requests and check approvals.</p>
+
+        {% if profile.must_change_password %}
+          <div class="flash flash-error">
+            Password change required: please <a href="{% url 'change_password_with_questions' %}" style="color: inherit; font-weight: 700;">set a new password and 3 security questions</a>. You will stay signed in once verified.
+          </div>
+        {% endif %}
+
+        <div class="policy-notice">
+          <strong>Leave Request Guidelines:</strong>
+          Please submit your leave requests at least 2 weeks in advance.
+        </div>
+
+        {% for message in messages %}
+          <div class="flash {% if message.tags == 'error' %}flash-error{% else %}flash-success{% endif %}">{{ message }}</div>
+        {% endfor %}
+
+        <!-- Tab 1: Home (Leave Balance Cards) -->
+        {% if caps.view_own_balances or caps.book_own_leave or profile.role == 'agent' or request.user.is_superuser %}
+        <div id="tab-home" class="agent-tab-panel is-active" role="tabpanel">
+          <div class="container-style">
+            {% for b in balances %}
+            <div class="card-btn">
+              <div class="card-title">{{ b.label }}</div>
+              <div class="metrics-row">
+                <div class="metric">Available <strong class="text-green">{{ b.available|floatformat:"-2" }} Day{{ b.available|pluralize }}</strong></div>
+                <div class="metric">Used <strong class="text-grey">{{ b.used }} Day{{ b.used|pluralize }}</strong></div>
+              </div>
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+        {% endif %}
+
+        <!-- Tab 2: Book Leave Request -->
+        {% if caps.book_own_leave or request.user.is_superuser %}
+        <div id="tab-book-leave" class="agent-tab-panel" role="tabpanel">
+          <div class="form-panel">
+            <div class="form-panel-header">BOOK LEAVE REQUEST</div>
+
+            <form method="post" action="{% url 'dashboard' %}" enctype="multipart/form-data">
+              {% csrf_token %}
+              <div class="form-panel-body">
+
+                {% for error in form.non_field_errors %}
+                  <div class="flash flash-error" style="margin-bottom:0;">{{ error }}</div>
+                {% endfor %}
+                {% for field in form %}{% for error in field.errors %}
+                  <div class="flash flash-error" style="margin-bottom:0;">{{ field.label }}: {{ error }}</div>
+                {% endfor %}{% endfor %}
+
+                <div class="form-row">
+                  <label for="{{ form.leave_type.id_for_label }}">Leave Type</label>
+                  {{ form.leave_type }}
+                </div>
+
+                <div class="form-row">
+                  <label for="{{ form.start_date.id_for_label }}">Leave Dates</label>
+                  <div class="date-range-container">
+                    {{ form.start_date }}
+                    <span class="date-separator">to</span>
+                    {{ form.end_date }}
+                  </div>
+                </div>
+
+                <div class="form-row">
+                  <label for="{{ form.agent_comment.id_for_label }}">Comment (Optional)</label>
+                  {{ form.agent_comment }}
+                </div>
+
+                {% if caps.attach_leave_files or request.user.is_superuser %}
+                <div class="form-row">
+                  <label for="{{ form.attachment.id_for_label }}">Attachment (Optional)</label>
+                  <div>
+                    {{ form.attachment }}
+                    <div class="attachment-help">{{ form.attachment.help_text }}</div>
+                  </div>
+                </div>
+                {% endif %}
+
+                <div class="form-row">
+                  <div class="form-action-row">
+                    <button type="submit" class="btn-generate">Submit Request</button>
+                  </div>
+                </div>
+
+              </div>
+            </form>
+          </div>
+        </div>
+        {% endif %}
+
+        <!-- Tab 3: Leave History -->
+        <div id="tab-leave-history" class="agent-tab-panel {% if not caps.view_own_balances and not caps.book_own_leave and profile.role != 'agent' and not request.user.is_superuser %}is-active{% endif %}" role="tabpanel">
+          <div class="form-panel">
+            <div class="form-panel-header">LEAVE HISTORY</div>
+            {% if history %}
+            <div class="table-wrap">
+              <table class="history-table">
+                <thead>
+                  <tr><th>Type</th><th>From</th><th>To</th><th>Calendar days</th><th>Attachment</th><th>Status</th><th>Action</th></tr>
+                </thead>
+                <tbody>
+                  {% for r in history %}
+                  <tr>
+                    <td>{{ r.get_leave_type_display }}</td>
+                    <td>{{ r.start_date|date:"d M Y" }}</td>
+                    <td>{{ r.end_date|date:"d M Y" }}</td>
+                    <td>{{ r.days }}</td>
+                    <td>
+                      {% if r.attachment %}
+                        <a href="{% url 'download_leave_attachment' r.pk %}" class="attachment-link" target="_blank" rel="noopener">
+                          {{ r.attachment.original_name|default:"View file" }}
+                        </a>
+                      {% else %}
+                        <span style="color:#94a3b8;">—</span>
+                      {% endif %}
+                    </td>
+                    <td>
+                      {% if r.status == 'rejected' and r.ops_note or r.status == 'rejected' and r.scheduler_note %}
+                        <span class="reject-note-wrap" tabindex="0">
+                          <span class="badge badge-{{ r.status }}">{{ r.get_status_display }}</span>
+                          <span class="reject-note-tooltip" role="tooltip">
+                            {% if r.ops_note %}<div><strong>Ops Note:</strong> {{ r.ops_note }}</div>{% endif %}
+                            {% if r.scheduler_note %}<div><strong>Scheduler Note:</strong> {{ r.scheduler_note }}</div>{% endif %}
+                          </span>
+                        </span>
+                      {% else %}
+                        <span class="badge badge-{{ r.status }}">{{ r.get_status_display }}</span>
+                      {% endif %}
+                    </td>
+                    <td>
+                      {% if r.status == 'pending' or r.status == 'rejected' or r.status == 'cancelled' or r.status == 'approved' %}
+                        {% if not caps or caps.cancel_own_leave or request.user.is_superuser or profile.role == 'agent' %}
+                        <form method="post" action="{% url 'cancel_request' r.pk %}" style="margin:0;" data-confirm="Delete this leave request from your history?" data-confirm-danger="1">
+                          {% csrf_token %}
+                          <button type="submit" class="btn-cancel">Delete</button>
+                        </form>
+                        {% endif %}
+                      {% else %}
+                        <span style="color:#94a3b8;">—</span>
+                      {% endif %}
+                    </td>
+                  </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+            {% else %}
+              <div class="history-empty">You haven't booked any leave yet.</div>
+            {% endif %}
+          </div>
+        </div>
+
+      </main>
+    </div>
+
+    <!-- Shared In-Page Confirmation Modal -->
+    <div id="appConfirmModal" class="filter-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="appConfirmTitle">
+      <div class="filter-modal" style="max-width: 440px;">
+        <div class="filter-modal__header">
+          <h2 id="appConfirmTitle">Please confirm</h2>
+          <button type="button" id="appConfirmCloseBtn" class="filter-modal__close" aria-label="Close">&times;</button>
+        </div>
+        <div id="appConfirmBody" style="padding: 1.15rem 1.25rem; display: flex; flex-direction: column; gap: 0.45rem; white-space: pre-line;"></div>
+        <div class="filter-modal__footer">
+          <button type="button" id="appConfirmCancelBtn" class="modal-btn-outline">Cancel</button>
+          <button type="button" id="appConfirmOkBtn" class="modal-btn-primary">OK</button>
         </div>
       </div>
-
-    </main>
+    </div>
 
     <script>
       (function () {
-        const buttons = Array.from(document.querySelectorAll(".agent-tab-btn"));
+        const pane = document.getElementById("agentSidePane");
+        const toggleBtn = document.getElementById("agentSidePaneToggle");
+        const COLLAPSE_KEY = "leave_side_pane_collapsed:agent:{{ request.user.id|default:'anon' }}";
+
+        if (pane && toggleBtn) {
+          try {
+            if (sessionStorage.getItem(COLLAPSE_KEY) === "1") {
+              pane.classList.add("is-collapsed");
+              toggleBtn.setAttribute("aria-expanded", "false");
+            }
+          } catch (_) {}
+
+          toggleBtn.addEventListener("click", () => {
+            const collapsed = pane.classList.toggle("is-collapsed");
+            toggleBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+            try {
+              sessionStorage.setItem(COLLAPSE_KEY, collapsed ? "1" : "0");
+            } catch (_) {}
+          });
+        }
+
+        document.querySelectorAll(".side-group__toggle").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const group = btn.closest(".side-group");
+            if (!group) return;
+            const isCollapsed = group.classList.toggle("is-collapsed");
+            btn.setAttribute("aria-expanded", isCollapsed ? "false" : "true");
+          });
+        });
+      })();
+
+      (function () {
+        const buttons = Array.from(document.querySelectorAll(".side-nav-btn"));
         const panels = Array.from(document.querySelectorAll(".agent-tab-panel"));
         if (!buttons.length || !panels.length) return;
 
@@ -504,6 +439,42 @@
           /\/dashboard\/?$/,
         ];
 
+        const modal = document.getElementById("appConfirmModal");
+        const titleEl = document.getElementById("appConfirmTitle");
+        const bodyEl = document.getElementById("appConfirmBody");
+        const okBtn = document.getElementById("appConfirmOkBtn");
+        const cancelBtn = document.getElementById("appConfirmCancelBtn");
+        const closeBtn = document.getElementById("appConfirmCloseBtn");
+
+        let pendingForm = null;
+        let pendingSubmitter = null;
+        let lastFocused = null;
+
+        function closeConfirmModal() {
+          if (modal) modal.style.display = "none";
+          pendingForm = null;
+          pendingSubmitter = null;
+          if (lastFocused && typeof lastFocused.focus === "function") {
+            lastFocused.focus();
+          }
+          lastFocused = null;
+        }
+
+        function openConfirmModal({ title, message, danger = false, form, submitter }) {
+          if (!modal || !okBtn || !bodyEl) {
+            return false;
+          }
+          lastFocused = document.activeElement;
+          pendingForm = form;
+          pendingSubmitter = submitter || null;
+          if (titleEl) titleEl.textContent = title || "Please confirm";
+          bodyEl.textContent = message || "Are you sure?";
+          okBtn.className = danger ? "modal-btn-danger" : "modal-btn-primary";
+          modal.style.display = "flex";
+          okBtn.focus();
+          return true;
+        }
+
         function isProtectedLeaveForm(form) {
           if (!(form instanceof HTMLFormElement)) return false;
           if (form.dataset.noDoubleSubmitGuard === "true") return true;
@@ -567,25 +538,7 @@
           });
         }
 
-        document.addEventListener("submit", (event) => {
-          const form = event.target;
-          if (!isProtectedLeaveForm(form)) return;
-          if (event.defaultPrevented) return;
-
-          if (form.dataset.submitting === "true") {
-            event.preventDefault();
-            return;
-          }
-
-          const submitter = event.submitter || form.querySelector("button[type='submit'], input[type='submit']");
-          if (form.dataset.skipConfirm !== "true") {
-            const confirmed = window.confirm(buildConfirmationMessage(form, submitter));
-            if (!confirmed) {
-              event.preventDefault();
-              return;
-            }
-          }
-
+        function finalizeSubmit(form, submitter) {
           if (submitter && submitter.name) {
             let actionInput = form.querySelector('input[type="hidden"][data-submitter-proxy="true"]');
             if (!actionInput) {
@@ -611,6 +564,89 @@
 
           const timerId = window.setTimeout(clearLockedForms, RESET_AFTER_MS);
           form.dataset.submitTimer = String(timerId);
+        }
+
+        okBtn?.addEventListener("click", () => {
+          if (!pendingForm) return;
+          const form = pendingForm;
+          const submitter = pendingSubmitter;
+          closeConfirmModal();
+
+          form.dataset.confirmBypass = "1";
+          if (isProtectedLeaveForm(form)) {
+            finalizeSubmit(form, submitter);
+          }
+
+          if (submitter && typeof form.requestSubmit === "function") {
+            form.requestSubmit(submitter);
+          } else if (typeof form.requestSubmit === "function") {
+            form.requestSubmit();
+          } else {
+            form.submit();
+          }
+        });
+
+        cancelBtn?.addEventListener("click", closeConfirmModal);
+        closeBtn?.addEventListener("click", closeConfirmModal);
+        modal?.addEventListener("click", (e) => {
+          if (e.target === modal) closeConfirmModal();
+        });
+        document.addEventListener("keydown", (e) => {
+          if (e.key === "Escape" && modal && modal.style.display !== "none") {
+            closeConfirmModal();
+          }
+        });
+
+        document.addEventListener("submit", (event) => {
+          const form = event.target;
+          if (!(form instanceof HTMLFormElement)) return;
+
+          if (form.dataset.confirmBypass === "1") {
+            form.dataset.confirmBypass = "";
+            return;
+          }
+
+          const isProtected = isProtectedLeaveForm(form);
+          const customConfirm = form.getAttribute("data-confirm");
+          if (!isProtected && !customConfirm) return;
+
+          if (event.defaultPrevented) return;
+
+          if (isProtected && form.dataset.submitting === "true") {
+            event.preventDefault();
+            return;
+          }
+
+          const submitter = event.submitter || form.querySelector("button[type='submit'], input[type='submit']");
+
+          if (isProtected && form.dataset.skipConfirm !== "true") {
+            event.preventDefault();
+            const action = (form.getAttribute("action") || "").toLowerCase();
+            openConfirmModal({
+              title: action.includes("add_manual_leave") ? "Confirm manual leave entry" : "Confirm leave booking",
+              message: buildConfirmationMessage(form, submitter),
+              danger: action.includes("add_manual_leave"),
+              form,
+              submitter,
+            });
+            return;
+          }
+
+          if (customConfirm) {
+            event.preventDefault();
+            openConfirmModal({
+              title: form.dataset.confirmTitle || "Please confirm",
+              message: customConfirm,
+              danger:
+                form.dataset.confirmDanger === "1" ||
+                Boolean(submitter?.classList.contains("btn-cancel")),
+              form,
+              submitter,
+            });
+            return;
+          }
+
+          finalizeSubmit(form, submitter);
         });
 
         window.addEventListener("pageshow", clearLockedForms);

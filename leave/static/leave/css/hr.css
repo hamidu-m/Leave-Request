@@ -1,0 +1,534 @@
+/* Ensure HR topbar stays black even if an older/cascaded --nav-gradient rule wins */
+header.topbar,
+.topbar {
+  background: var(--nav-bg, #0b0f17) !important;
+  background-color: var(--nav-bg, #0b0f17) !important;
+  background-image: none !important;
+  color: #ffffff !important;
+}
+
+.hr-bento-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem;
+  align-items: start;
+}
+
+.hr-bento-grid > .panel,
+.hr-bento-grid > .kpi-card {
+  margin-bottom: 0;
+}
+
+.hr-grid-span-2 {
+  grid-column: 1 / -1;
+}
+
+.hr-tab-panel {
+  display: none;
+}
+
+.hr-tab-panel.is-active {
+  display: block;
+}
+
+/* Filter modal grid (shared modal shell lives in workspace.css) */
+.filter-modal__body {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem;
+  padding: 1.25rem;
+}
+
+.filter-col__title {
+  font-weight: 600;
+  margin-bottom: 0.5rem;
+  color: #111827;
+}
+
+.filter-search {
+  width: 100%;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  margin-bottom: 0.65rem;
+  font-size: 0.9rem;
+}
+
+.filter-checklist {
+  max-height: 240px;
+  overflow-y: auto;
+  border: 1px solid #f1f5f9;
+  border-radius: 4px;
+  padding: 0.35rem 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.filter-check-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.btn-outline {
+  background: #ffffff;
+  color: #2563eb;
+  border: 1px solid #93c5fd;
+  border-radius: 4px;
+  padding: 0.45rem 0.9rem;
+  cursor: pointer;
+}
+
+.btn-primary {
+  background: var(--primary);
+  color: #ffffff;
+  border: none;
+  border-radius: 4px;
+  padding: 0.45rem 0.95rem;
+  cursor: pointer;
+}
+
+/* Compact, scannable table action rows */
+.inline-edit-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: nowrap;
+}
+
+.hr-row-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  height: 30px;
+  padding: 0 0.65rem;
+  border-radius: 7px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.hr-row-btn--edit {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border-color: #bfdbfe;
+}
+.hr-row-btn--edit:hover {
+  background: #dbeafe;
+  border-color: #93c5fd;
+}
+
+.hr-row-btn--secondary {
+  background: #ffffff;
+  color: #334155;
+  border-color: #cbd5e1;
+}
+.hr-row-btn--secondary:hover {
+  background: #f8fafc;
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+
+.hr-row-btn--danger {
+  background: #fef2f2;
+  color: #b91c1c;
+  border-color: #fecaca;
+}
+.hr-row-btn--danger:hover {
+  background: #fee2e2;
+  border-color: #fca5a5;
+}
+
+/* CSV & Audit Log toolbars */
+.hr-toolbar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.hr-audit-filter-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  margin: 0;
+}
+
+.hr-audit-filter-control {
+  height: 36px;
+  padding: 0 0.65rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 0.84rem;
+  box-sizing: border-box;
+}
+
+.hr-audit-filter-control:focus {
+  outline: 2px solid rgba(29, 78, 216, 0.2);
+  border-color: #2563eb;
+}
+
+.hr-btn-danger-solid {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  height: 36px;
+  padding: 0 0.9rem;
+  border-radius: 8px;
+  border: 1px solid #b91c1c;
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 0.84rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+}
+
+.hr-btn-danger-solid:hover:not(:disabled) {
+  background: #b91c1c;
+  box-shadow: 0 4px 12px rgba(220, 38, 38, 0.22);
+}
+
+.hr-toolbar-search {
+  height: 36px;
+  min-width: 220px;
+  padding: 0 0.75rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 0.86rem;
+  box-sizing: border-box;
+}
+
+.hr-toolbar-search:focus {
+  outline: 2px solid rgba(29, 78, 216, 0.2);
+  border-color: #2563eb;
+}
+
+/* Program tags & multi-select dropdowns */
+.program-tags-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.program-tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.3rem 0.55rem 0.3rem 0.7rem;
+  border-radius: 9999px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+  font-size: 0.84rem;
+  font-weight: 500;
+}
+
+.program-tag-remove-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: none;
+  border: none;
+  color: inherit;
+  font-weight: 700;
+  font-size: 0.95rem;
+  cursor: pointer;
+  padding: 0;
+  line-height: 1;
+}
+
+.program-tag-remove-btn:hover {
+  background: rgba(29, 78, 216, 0.14);
+}
+
+.multi-program-box {
+  max-height: 165px;
+  overflow-y: auto;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 0.5rem 0.65rem;
+  background: #f8fafc;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.35rem 0.75rem;
+}
+
+.program-dropdown {
+  position: relative;
+  margin-top: 0.35rem;
+}
+
+.program-dropdown--compact {
+  width: min(100%, 340px);
+}
+
+.program-field-compact {
+  max-width: 340px;
+  width: 100%;
+}
+
+.program-dropdown__toggle:focus {
+  outline: 2px solid #2563eb;
+  outline-offset: 1px;
+}
+
+.program-dropdown__menu {
+  display: none;
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 1050;
+  max-height: 220px;
+  overflow-y: auto;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 0.45rem 0.6rem;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.14);
+}
+
+.program-dropdown.is-open .program-dropdown__menu {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+/* Onboarding forms design system */
+.hr-onboarding-panel .form-grid,
+.hr-onboarding-panel .stack-form {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.hr-onboarding-inline-program {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.75rem;
+  align-items: end;
+  margin-bottom: 0.75rem;
+}
+
+.hr-onboarding-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem 1rem;
+}
+
+.hr-onboarding-span-2 {
+  grid-column: 1 / -1;
+}
+
+.hr-onboarding-panel input[type="text"],
+.hr-onboarding-panel input[type="email"],
+.hr-onboarding-panel input[type="date"],
+.hr-onboarding-panel input[type="file"],
+.hr-onboarding-panel select,
+.hr-onboarding-panel .note-input {
+  width: 100%;
+  height: 40px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  padding: 0.55rem 0.75rem;
+  font-size: 0.9rem;
+  background: #ffffff;
+  color: #0f172a;
+  box-sizing: border-box;
+}
+
+.hr-onboarding-panel input[type="file"] {
+  padding: 0.45rem 0.65rem;
+}
+
+.hr-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  height: 40px;
+  padding: 0 1.1rem;
+  border-radius: 8px;
+  border: 1px solid #15803d;
+  background: #16a34a;
+  color: #ffffff;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+}
+
+.hr-btn-primary:hover:not(:disabled) {
+  background: #15803d;
+  box-shadow: 0 4px 12px rgba(22, 163, 74, 0.2);
+}
+
+.hr-btn-soft {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.7rem;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 0.82rem;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.hr-btn-soft:hover:not(:disabled) {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+
+.hr-staff-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem 1.1rem;
+  align-items: end;
+}
+
+.hr-staff-form .form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.hr-staff-form .form-group--full {
+  grid-column: 1 / -1;
+}
+
+.hr-staff-form label {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.hr-staff-form input[type="text"],
+.hr-staff-form input[type="email"],
+.hr-staff-form input[type="date"],
+.hr-staff-form select,
+.hr-staff-form .note-input {
+  width: 100%;
+  height: 40px;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 0.9rem;
+  box-sizing: border-box;
+}
+
+.hr-staff-form .program-field-compact,
+.hr-staff-form .program-dropdown--compact {
+  max-width: none;
+  width: 100%;
+}
+
+.hr-staff-form .program-dropdown__toggle {
+  width: 100%;
+  height: 40px;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 0.9rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  box-sizing: border-box;
+}
+
+.hr-staff-form .form-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-start;
+  padding-top: 0.25rem;
+}
+
+/* Inline validation & loading states */
+.field-error-msg {
+  color: #b91c1c;
+  font-size: 0.78rem;
+  font-weight: 500;
+  margin-top: 0.15rem;
+}
+
+.is-invalid {
+  border-color: #dc2626 !important;
+  background: #fef2f2 !important;
+}
+
+.is-invalid:focus {
+  outline: 2px solid rgba(220, 38, 38, 0.25);
+  outline-offset: 1px;
+}
+
+button.is-loading,
+button:disabled.is-loading {
+  opacity: 0.75;
+  cursor: wait;
+}
+
+.btn-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 9999px;
+  display: inline-block;
+  animation: hrSpin 0.7s linear infinite;
+}
+
+@keyframes hrSpin {
+  to { transform: rotate(360deg); }
+}
+
+@media (max-width: 900px) {
+  .hr-bento-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .hr-staff-form,
+  .hr-onboarding-inline-program,
+  .hr-onboarding-grid-2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 560px) {
+  .filter-modal__body,
+  .multi-program-box {
+    grid-template-columns: 1fr;
+  }
+}
