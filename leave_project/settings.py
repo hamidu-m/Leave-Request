@@ -1,7 +1,25 @@
+import os
 from pathlib import Path
-from os import getenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+def _load_dotenv(env_path: Path) -> None:
+    if not env_path.exists():
+        return
+    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if key and key not in os.environ:
+            os.environ[key] = value
+
+
+_load_dotenv(BASE_DIR / ".env")
+getenv = os.getenv
 
 # Change these before deploying anywhere public.
 SECRET_KEY = getenv("DJANGO_SECRET_KEY", "change-me-in-production")
@@ -108,7 +126,7 @@ LOGIN_URL = "login"
 LOGIN_REDIRECT_URL = "dashboard_router"
 LOGOUT_REDIRECT_URL = "login"
 
-# Session & inactivity timeout (defaults to 30 minutes of idle time)
+# Session & inactivity timeout (defaults to 15 minutes of idle time)
 SESSION_COOKIE_AGE = int(getenv("DJANGO_SESSION_COOKIE_AGE", "900"))
 SESSION_SAVE_EVERY_REQUEST = getenv("DJANGO_SESSION_SAVE_EVERY_REQUEST", "true").strip().lower() in ("1", "true", "yes", "on")
 SESSION_EXPIRE_AT_BROWSER_CLOSE = getenv("DJANGO_SESSION_EXPIRE_AT_BROWSER_CLOSE", "false").strip().lower() in ("1", "true", "yes", "on")
@@ -118,19 +136,19 @@ SESSION_COOKIE_SAMESITE = getenv("DJANGO_SESSION_COOKIE_SAMESITE", "Lax").strip(
 CSRF_COOKIE_HTTPONLY = True
 CSRF_COOKIE_SAMESITE = getenv("DJANGO_CSRF_COOKIE_SAMESITE", "Lax").strip() or "Lax"
 
-# Real inbox delivery (SMTP)
-EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
-EMAIL_HOST = getenv("EMAIL_HOST", "smtp.gmail.com")
+# Real inbox delivery (SMTP — Brevo defaults)
+EMAIL_BACKEND = getenv("EMAIL_BACKEND", "django.core.mail.backends.smtp.EmailBackend")
+EMAIL_HOST = getenv("EMAIL_HOST", "smtp-relay.brevo.com")
 EMAIL_PORT = int(getenv("EMAIL_PORT", "587"))
-EMAIL_USE_TLS = getenv("EMAIL_USE_TLS", "true").lower() in ("1", "true", "yes")
-EMAIL_USE_SSL = getenv("EMAIL_USE_SSL", "false").lower() in ("1", "true", "yes")
+EMAIL_USE_TLS = getenv("EMAIL_USE_TLS", "true").strip().lower() in ("1", "true", "yes", "on")
+EMAIL_USE_SSL = getenv("EMAIL_USE_SSL", "false").strip().lower() in ("1", "true", "yes", "on")
 EMAIL_HOST_USER = getenv("EMAIL_HOST_USER", "")
 EMAIL_HOST_PASSWORD = getenv("EMAIL_HOST_PASSWORD", "")
-DEFAULT_FROM_EMAIL = getenv("DEFAULT_FROM_EMAIL", EMAIL_HOST_USER or "noreply@example.com")
-EMAIL_TIMEOUT = 15
+DEFAULT_FROM_EMAIL = getenv("DEFAULT_FROM_EMAIL", "hamidum05@gmail.com")
+EMAIL_TIMEOUT = int(getenv("EMAIL_TIMEOUT", "15"))
 
 # Production HTTPS & cookie hardening (enable explicitly behind TLS reverse proxy)
-ENABLE_SSL = getenv("DJANGO_ENABLE_SSL", "false").lower() in ("1", "true", "yes")
+ENABLE_SSL = getenv("DJANGO_ENABLE_SSL", "false").strip().lower() in ("1", "true", "yes", "on")
 if not DEBUG and ENABLE_SSL:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SECURE_SSL_REDIRECT = True

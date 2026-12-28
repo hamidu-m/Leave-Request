@@ -3,7 +3,12 @@ from django.conf.urls.static import static
 from django.contrib.auth import views as auth_views
 from django.urls import path, reverse_lazy
 
+from . import permissions as role_perms
 from . import views
+
+# Note: If this is a nested app urls.py, also export/set handler403 in your
+# root project urls.py so Django uses it when DEBUG=False.
+handler403 = role_perms.permission_denied_redirect_handler
 
 urlpatterns = [
     # Core dashboards & router
@@ -35,7 +40,7 @@ urlpatterns = [
         name="superuser_create_hr_head",
     ),
 
-    # Leave requests & reviews
+    # Leave requests, reviews & comments
     path("cancel/<int:pk>/", views.cancel_request, name="cancel_request"),
     path("manual-leave/add/", views.add_manual_leave, name="add_manual_leave"),
     path("leave/book-own/", views.book_own_leave, name="book_own_leave"),
@@ -43,7 +48,9 @@ urlpatterns = [
     path("team-leader/book-leave/", views.tl_book_agent_leave, name="tl_book_agent_leave"),
     path("leave/supervisor-review/<int:leave_id>/", views.supervisor_review_leave, name="supervisor_review_leave"),
     path("ops/leave/<int:leave_id>/review/", views.ops_review_leave, name="ops_review_leave"),
+    path("ops/leave/<int:leave_id>/comment/", views.ops_update_leave_comment, name="ops_update_leave_comment"),
     path("scheduler/leave/<int:leave_id>/review/", views.scheduler_review_leave, name="scheduler_review_leave"),
+    path("scheduler/leave/<int:leave_id>/comment/", views.scheduler_update_leave_comment, name="scheduler_update_leave_comment"),
 
     # HR management & exports
     path("hr/", views.hr_dashboard, name="hr_dashboard"),

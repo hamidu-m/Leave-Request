@@ -261,17 +261,20 @@ class ManualLeaveForm(forms.Form):
         widget=forms.TextInput(attrs={"class": "note-input", "placeholder": "PTOUP/PTOPP/PTOUU..."}),
     )
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, agent_queryset=None, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["agent"].queryset = (
-            User.objects.filter(
-                Q(profile__role="agent")
-                | Q(profile__role_obj__slug="agent")
-                | Q(profile__role_obj__dashboard_tier=Role.DashboardTier.AGENT)
+        if agent_queryset is not None:
+            self.fields["agent"].queryset = agent_queryset
+        else:
+            self.fields["agent"].queryset = (
+                User.objects.filter(
+                    Q(profile__role="agent")
+                    | Q(profile__role_obj__slug="agent")
+                    | Q(profile__role_obj__dashboard_tier=Role.DashboardTier.AGENT)
+                )
+                .distinct()
+                .order_by("username")
             )
-            .distinct()
-            .order_by("username")
-        )
 
     def clean(self):
         data = super().clean()
