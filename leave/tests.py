@@ -1,7 +1,9 @@
 import tempfile
 from datetime import date, timedelta
+from unittest.mock import patch
 
 from django.contrib.auth.models import User
+from django.core import mail
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
@@ -496,15 +498,15 @@ class RBACAndDashboardIsolationTests(BaseDeskEscapeTestCase):
 
         for url_name in ("hr_dashboard", "ops_dashboard", "tl_dashboard", "scheduler_dashboard"):
             resp = self.client.get(reverse(url_name))
-            self.assertEqual(resp.status_code, 403)
+            self.assertRedirects(resp, reverse("agent_dashboard"))
 
-        self.assertEqual(
-            self.client.post(reverse("export_hr_audit_logs_csv")).status_code,
-            403,
+        self.assertRedirects(
+            self.client.post(reverse("export_hr_audit_logs_csv")),
+            reverse("agent_dashboard"),
         )
-        self.assertEqual(
-            self.client.post(reverse("add_manual_leave"), {}).status_code,
-            403,
+        self.assertRedirects(
+            self.client.post(reverse("add_manual_leave"), {}),
+            reverse("agent_dashboard"),
         )
 
     def test_non_agent_redirected_from_agent_dashboard_to_own_dashboard(self):
@@ -618,7 +620,10 @@ class HRActionsAndNotificationsTests(BaseDeskEscapeTestCase):
         self.make_user("hr.head", role="hr_head")
 
         self.client.login(username="hr.staff", password="Password!2027")
-        self.assertEqual(self.client.get(reverse("export_hr_audit_logs_csv")).status_code, 403)
+        self.assertRedirects(
+            self.client.get(reverse("export_hr_audit_logs_csv")),
+            reverse("hr_dashboard"),
+        )
 
         self.client.logout()
         self.client.login(username="hr.head", password="Password!2027")
@@ -795,3 +800,164 @@ class LeaveRequestAttachmentTests(BaseDeskEscapeTestCase):
         self.assertRedirects(cancel_resp, reverse("agent_dashboard"))
         self.assertFalse(LeaveRequestAttachment.objects.filter(pk=att.pk).exists())
         self.assertFalse(att.file.storage.exists(stored_name))
+
+
+@override_settings(
+    EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+    DEFAULT_FROM_EMAIL="kwamewaters25@gmail.com",
+)
+class LeaveEmailNotificationTests(BaseDeskEscapeTestCase):
+    def _all_recipients(self):
+        addrs = set()
+        for msg in mail.outbox:
+            for r in msg.to:
+                addrs.add(r.lower())
+        return addrs
+
+    def test_booking_emails_route_to_ops_tl_and_hr_and_ops_approval_forwards_to_scheduler(self):
+        agent, _ = self.make_user("agent.mail", program="Customer Care", hire_days_ago=30)
+        ops, _ = self.make_user("ops.mail", role="ops_manager", programs="Customer Care")
+        tl, _ = self.make_user("tl.mail", role="team_leader", programs="Customer Care")
+        sched, _ = self.make_user("sched.mail", role="scheduler", programs="Customer Care")
+        hr, _ = self.make_user("hr.mail", role="hr", programs="Customer Care")
+
+        sat, sun = _next_weekend_range()
+        self.client.login(username="agent.mail", password="Password!2027")
+
+        with self.captureOnCommitCallbacks(execute=True):
+            resp = self.client.post(
+                reverse("agent_dashboard"),
+                {
+                    "leave_type": "bereavement",
+                    "start_date": sat.isoformat(),
+                    "end_date": sun.isoformat(),
+                    "agent_comment": "Booking email check",
+                },
+            )
+        self.assertRedirects(resp, reverse("agent_dashboard"))
+
+        recipients = self._all_recipients()
+        self.assertIn(ops.email.lower(), recipients)
+        self.assertIn(tl.email.lower(), recipients)
+        self.assertIn(hr.email.lower(), recipients)
+        self.assertNotIn(sched.email.lower(), recipients)
+
+        mail.outbox.clear()
+        leave_req = LeaveRequest.objects.get(user=agent)
+
+        self.client.logout()
+        self.client.login(username="ops.mail", password="Password!2027")
+        with self.captureOnCommitCallbacks(execute=True):
+            ops_resp = self.client.post(
+                reverse("ops_review_leave", args=[leave_req.pk]),
+                {"action": "approve", "note": "Forwarding to scheduler"},
+            )
+        self.assertRedirectsToTab(ops_resp, "ops_dashboard", tab="pending")
+
+        forwarded_recipients = self._all_recipients()
+        self.assertIn(sched.email.lower(), forwarded_recipients)
+        self.assertIn(hr.email.lower(), forwarded_recipients)
+
+    def test_ops_rejection_emails_user_and_scheduler_approval_emails_stakeholders(self):
+        agent, _ = self.make_user("agent.dec", program="Customer Care", hire_days_ago=30)
+        ops, _ = self.make_user("ops.dec", role="ops_manager", programs="Customer Care")
+        tl, _ = self.make_user("tl.dec", role="team_leader", programs="Customer Care")
+        sched, _ = self.make_user("sched.dec", role="scheduler", programs="Customer Care")
+        hr, _ = self.make_user("hr.dec", role="hr", programs="Customer Care")
+
+        start = date.today() + timedelta(days=20)
+        req_reject = LeaveRequest.objects.create(
+            user=agent,
+            leave_type="annual",
+            start_date=start,
+            end_date=start + timedelta(days=1),
+            days=2,
+            status="pending",
+        )
+
+        self.client.login(username="ops.dec", password="Password!2027")
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post(
+                reverse("ops_review_leave", args=[req_reject.pk]),
+                {"action": "reject", "note": "Peak coverage"},
+            )
+        self.assertIn(agent.email.lower(), self._all_recipients())
+
+        mail.outbox.clear()
+        req_approve = LeaveRequest.objects.create(
+            user=agent,
+            leave_type="annual",
+            start_date=start + timedelta(days=10),
+            end_date=start + timedelta(days=11),
+            days=2,
+            status="ops_approved",
+            ops_reviewer=ops,
+        )
+
+        self.client.logout()
+        self.client.login(username="sched.dec", password="Password!2027")
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post(
+                reverse("scheduler_review_leave", args=[req_approve.pk]),
+                {"action": "approve", "note": "Approved"},
+            )
+
+        recipients = self._all_recipients()
+        for expected in (agent.email, ops.email, tl.email, hr.email):
+            self.assertIn(expected.lower(), recipients)
+
+    def test_manual_leave_emails_agent_ops_tl_and_hr(self):
+        agent, _ = self.make_user("agent.man", program="Customer Care", hire_days_ago=240)
+        ops, _ = self.make_user("ops.man", role="ops_manager", programs="Customer Care")
+        tl, _ = self.make_user("tl.man", role="team_leader", programs="Customer Care")
+        hr, _ = self.make_user("hr.man", role="hr", programs="Customer Care")
+
+        start = date.today() + timedelta(days=20)
+        self.client.login(username="ops.man", password="Password!2027")
+
+        with self.captureOnCommitCallbacks(execute=True):
+            resp = self.client.post(
+                reverse("add_manual_leave"),
+                {
+                    "agent": agent.pk,
+                    "leave_type": "annual",
+                    "start_date": start.isoformat(),
+                    "end_date": (start + timedelta(days=1)).isoformat(),
+                    "note": "Manual entry test",
+                },
+            )
+        self.assertRedirectsToTab(resp, "ops_dashboard", tab="manual")
+        msgs = [m.message for m in getattr(resp.wsgi_request, "_messages", [])]
+        self.assertTrue(
+            LeaveRequest.objects.filter(user=agent, status="approved").exists(),
+            msg=f"No LeaveRequest created. messages={msgs}",
+        )
+
+        recipients = self._all_recipients()
+        for expected in (agent.email, ops.email, tl.email, hr.email):
+            self.assertIn(expected.lower(), recipients)
+
+    def test_invalid_email_and_smtp_failure_do_not_block_leave_flow(self):
+        agent, _ = self.make_user("agent.badmail", email="not-an-email", program="Customer Care", hire_days_ago=30)
+        ops, _ = self.make_user("ops.badmail", role="ops_manager", programs="Customer Care")
+        self.make_user("tl.badmail", role="team_leader", programs="Customer Care")
+        self.make_user("hr.badmail", role="hr", programs="Customer Care")
+
+        sat, sun = _next_weekend_range()
+        self.client.login(username="agent.badmail", password="Password!2027")
+
+        with patch("django.core.mail.EmailMultiAlternatives.send", side_effect=RuntimeError("SMTP down")):
+            with self.captureOnCommitCallbacks(execute=True):
+                resp = self.client.post(
+                    reverse("agent_dashboard"),
+                    {
+                        "leave_type": "bereavement",
+                        "start_date": sat.isoformat(),
+                        "end_date": sun.isoformat(),
+                        "agent_comment": "Should still save",
+                    },
+                )
+
+        self.assertRedirects(resp, reverse("agent_dashboard"))
+        self.assertTrue(LeaveRequest.objects.filter(user=agent, status="pending").exists())
+        self.assertTrue(Notification.objects.filter(recipient=ops).exists())
