@@ -81,11 +81,19 @@ try:
 except ImportError:
     _render_template_email = None
 
+OPS_READ_ONLY_ROLES = {"senior_operations_manager", "senior_ops_manager"}
 SUPPORT_STAFF_ROLES = {"real_time_analyst", "quality_analyst", "trainer"}
 SELF_BOOK_ROLES = {"team_leader", *SUPPORT_STAFF_ROLES}
-EXCLUDED_CANCEL_ROLES = {"ops_manager", "scheduler"}
+EXCLUDED_CANCEL_ROLES = {"ops_manager", *OPS_READ_ONLY_ROLES, "scheduler"}
 BASE_CANCEL_ROLES = {"agent", "team_leader", *SUPPORT_STAFF_ROLES}
-STAFF_EDITABLE_ROLES = ["ops_manager", "scheduler", "team_leader", "hr", *SUPPORT_STAFF_ROLES]
+STAFF_EDITABLE_ROLES = [
+    "ops_manager",
+    *sorted(OPS_READ_ONLY_ROLES),
+    "scheduler",
+    "team_leader",
+    "hr",
+    *SUPPORT_STAFF_ROLES,
+]
 DELETABLE_LEAVE_STATUSES = {"pending", "rejected", "cancelled", "approved"}
 PROTECTED_ROLE_SLUGS = {
     "agent",
@@ -98,6 +106,7 @@ PROTECTED_ROLE_SLUGS = {
 }
 
 DUPLICATE_SUBMIT_WINDOW_SECONDS = 5
+FORM_DRAFT_SESSION_KEY = "leave_form_drafts"
 
 AUDIT_RANGE_DAYS = {
     "today": 1,
@@ -113,12 +122,16 @@ ROLE_DASHBOARDS = {
     "quality_analyst": "staff_dashboard",
     "trainer": "staff_dashboard",
     "ops_manager": "ops_dashboard",
+    "senior_operations_manager": "ops_dashboard",
+    "senior_ops_manager": "ops_dashboard",
     "scheduler": "scheduler_dashboard",
     "hr": "hr_dashboard",
     "hr_head": "hr_dashboard",
 }
 
 DASHBOARD_TABS = {
+    "dashboard": {"home", "booking", "history"},
+    "agent_dashboard": {"home", "booking", "history"},
     "hr_dashboard": {"onboarding", "assign-programs", "agent-list", "history"},
     "ops_dashboard": {"pending", "agents", "supervised", "manual", "history"},
     "tl_dashboard": {"pending", "approved", "agents", "booking", "supervised", "history"},
@@ -129,6 +142,146 @@ DASHBOARD_TABS = {
 }
 
 _email_validator = EmailValidator()
+_MANUAL_TAG_RE = re.compile(r"^\[Manual\s+(OM|TL)\s+Entry\]\s*:?\s*", re.IGNORECASE)
+_TL_BOOKED_TAG_RE = re.compile(r"^\[Booked\s+by\s+TL:\s*([^\]]+)\]\s*:?\s*", re.IGNORECASE)
+
+
+def _draft_scope_key(draft_key: str, user_id: int | None = None) -> str:
+    uid = user_id if user_id is not None else "anon"
+    return f"{uid}:{draft_key}"
+
+
+def _stash_form_draft(request, draft_key: str, post_data=None) -> None:
+    src = post_data if post_data is not None else request.POST
+    payload = {}
+    for key in src.keys():
+        if key in {"csrfmiddlewaretoken", "return_tab", "next_tab"}:
+            continue
+        vals = src.getlist(key)
+        if vals:
+            payload[key] = vals[-1] if len(vals) == 1 else vals
+    drafts = dict(request.session.get(FORM_DRAFT_SESSION_KEY) or {})
+    drafts[_draft_scope_key(draft_key, getattr(request.user, "id", None))] = payload
+    request.session[FORM_DRAFT_SESSION_KEY] = drafts
+    request.session.modified = True
+
+
+def _pop_form_draft(request, draft_key: str):
+    drafts = dict(request.session.get(FORM_DRAFT_SESSION_KEY) or {})
+    scoped = _draft_scope_key(draft_key, getattr(request.user, "id", None))
+    payload = drafts.pop(scoped, None)
+    if payload is not None:
+        request.session[FORM_DRAFT_SESSION_KEY] = drafts
+        request.session.modified = True
+        qd = request.POST.copy()
+        qd.clear()
+        for k, v in payload.items():
+            if isinstance(v, list):
+                qd.setlist(k, v)
+            else:
+                qd[k] = v
+        return qd
+    return None
+
+
+def _clear_form_draft(request, draft_key: str) -> None:
+    drafts = dict(request.session.get(FORM_DRAFT_SESSION_KEY) or {})
+    scoped = _draft_scope_key(draft_key, getattr(request.user, "id", None))
+    if scoped in drafts:
+        drafts.pop(scoped, None)
+        request.session[FORM_DRAFT_SESSION_KEY] = drafts
+        request.session.modified = True
+
+
+def _split_manual_entry_note(raw_note: str) -> tuple[str, str]:
+    text = (raw_note or "").strip()
+    match = _MANUAL_TAG_RE.match(text)
+    if not match:
+        return "", text
+    actor = match.group(1).upper()
+    cleaned_note = text[match.end() :].strip()
+    return f"Manual {actor} Entry", cleaned_note
+
+
+def _split_tl_booked_comment(raw_comment: str) -> tuple[str, str]:
+    text = (raw_comment or "").strip()
+    match = _TL_BOOKED_TAG_RE.match(text)
+    if not match:
+        return "", text
+    tl_username = match.group(1).strip()
+    cleaned_comment = text[match.end() :].strip()
+    label = f"Booked by TL ({tl_username})" if tl_username else "Booked by TL"
+    return label, cleaned_comment
+
+
+def _format_user_display_name(user: User | None, fallback_username: str = "") -> str:
+    if user:
+        profile = getattr(user, "profile", None)
+        full_name = (getattr(profile, "full_name", "") or "").strip() if profile else ""
+        if full_name:
+            return full_name
+        django_full = (user.get_full_name() or "").strip()
+        if django_full:
+            return django_full
+        return user.username
+    return (fallback_username or "").strip()
+
+
+def _build_tl_user_map(leave_requests) -> dict[str, User]:
+    usernames = set()
+    for req in leave_requests:
+        match = _TL_BOOKED_TAG_RE.match((req.agent_comment or "").strip())
+        if match:
+            uname = (match.group(1) or "").strip().lower()
+            if uname:
+                usernames.add(uname)
+    if not usernames:
+        return {}
+    q = Q()
+    for uname in usernames:
+        q |= Q(username__iexact=uname)
+    return {
+        u.username.lower(): u
+        for u in User.objects.filter(q).select_related("profile")
+    }
+
+
+def _prepare_history_row(
+    leave_req: LeaveRequest,
+    *,
+    tl_user_map: dict[str, User] | None = None,
+) -> LeaveRequest:
+    manual_tag, cleaned_ops_note = _split_manual_entry_note(leave_req.ops_note)
+    tl_tag, cleaned_agent_comment = _split_tl_booked_comment(leave_req.agent_comment)
+
+    if manual_tag:
+        leave_req.booked_by_label = (
+            _format_user_display_name(leave_req.ops_reviewer)
+            or _format_user_display_name(leave_req.user)
+            or manual_tag
+        )
+    elif tl_tag:
+        match = _TL_BOOKED_TAG_RE.match((leave_req.agent_comment or "").strip())
+        tl_username = (match.group(1) if match else "").strip().lower()
+        tl_user = (tl_user_map or {}).get(tl_username)
+        leave_req.booked_by_label = (
+            _format_user_display_name(tl_user, fallback_username=tl_username)
+            or tl_tag
+        )
+    else:
+        leave_req.booked_by_label = _format_user_display_name(leave_req.user) or "—"
+
+    leave_req.ops_note_editable = cleaned_ops_note
+
+    comments = []
+    if cleaned_agent_comment:
+        comments.append(cleaned_agent_comment)
+    if cleaned_ops_note:
+        comments.append(cleaned_ops_note)
+    if (leave_req.scheduler_note or "").strip():
+        comments.append(leave_req.scheduler_note.strip())
+    leave_req.history_comments = comments
+    return leave_req
 
 
 def _is_protected_admin_account(target_user) -> bool:
@@ -152,10 +305,6 @@ def _acquire_submission_lock(
     days,
     ttl_seconds: int = DUPLICATE_SUBMIT_WINDOW_SECONDS,
 ) -> bool:
-    """
-    Return True if this submission can proceed; False if an identical submission
-    was already recorded within ttl_seconds. Fails open if cache is unavailable.
-    """
     norm_type = str(leave_type or "").strip().lower()
     norm_start = str(start_date or "").strip()
     norm_end = str(end_date or "").strip()
@@ -224,7 +373,9 @@ def redirect_to_dashboard_tab(request, url_name: str, default_tab: str | None = 
     return redirect(url_name)
 
 
-def _redirect_errors(request, form, target_url_name, default_tab: str | None = None):
+def _redirect_errors(request, form, target_url_name, default_tab: str | None = None, *, draft_key: str | None = None):
+    if draft_key:
+        _stash_form_draft(request, draft_key, request.POST)
     for err in form.non_field_errors():
         messages.error(request, err)
     for field, errors in form.errors.items():
@@ -287,7 +438,14 @@ def _save_leave_attachment(request, leave_req, uploaded_file, *, actor=None):
     )
 
 
-PRIVILEGED_ATTACHMENT_ROLES = {"hr", "hr_head", "ops_manager", "scheduler", "team_leader"}
+PRIVILEGED_ATTACHMENT_ROLES = {
+    "hr",
+    "hr_head",
+    "ops_manager",
+    *OPS_READ_ONLY_ROLES,
+    "scheduler",
+    "team_leader",
+}
 
 
 def _can_view_leave_attachment(user, leave_req: LeaveRequest) -> bool:
@@ -303,7 +461,6 @@ def _can_view_leave_attachment(user, leave_req: LeaveRequest) -> bool:
     if role in {"hr", "hr_head"}:
         return True
 
-    # Ops, TL, and Scheduler must still respect program scoping
     return user_can_manage_agent(user, leave_req.user)
 
 
@@ -342,6 +499,30 @@ def get_user_role(user):
     if not profile:
         return None
     return profile.effective_role_slug() if hasattr(profile, "effective_role_slug") else profile.role
+
+
+def _user_can_view_ops_dashboard(user) -> bool:
+    if not user or not user.is_authenticated:
+        return False
+    if user.is_superuser:
+        return True
+    role = (get_user_role(user) or "").strip().lower()
+    if role == "ops_manager" or role in OPS_READ_ONLY_ROLES:
+        return True
+    profile = getattr(user, "profile", None)
+    role_obj = getattr(profile, "role_obj", None) if profile else None
+    if role_obj and role_obj.is_active and role_obj.dashboard_url_name == "ops_dashboard":
+        return True
+    return user_has_permission(user, "view_ops_dashboard") or user_has_permission(user, "view_admin_dashboard")
+
+
+def _is_read_only_ops_user(user) -> bool:
+    if not user or not user.is_authenticated or user.is_superuser:
+        return False
+    role = (get_user_role(user) or "").strip().lower()
+    if role != "ops_manager":
+        return True
+    return get_assigned_programs(user) is None
 
 
 def _can_cancel_own_leave(user) -> bool:
@@ -521,6 +702,8 @@ def superuser_create_role(request):
         Role.DashboardTier.ADMIN: ("admin_dashboard", "21.0"),
     }
     url_name, default_cap = tier_defaults.get(tier, ("admin_dashboard", "21.0"))
+    if slug in OPS_READ_ONLY_ROLES:
+        url_name = "ops_dashboard"
     try:
         cap_days = float(cap_raw)
     except ValueError:
@@ -960,13 +1143,16 @@ def user_can_manage_agent(user, target_user):
     return bool(target_scopes and (set(target_scopes) & {p.lower() for p in assigned}))
 
 
+def _order_pending_chronologically(qs):
+    return qs.order_by("created_at", "start_date", "id")
+
+
 def build_greeting_name(request, profile):
     raw = (getattr(profile, "full_name", "") or "").strip() or (request.user.first_name or "").strip() or request.user.username
     return raw.split()[0].capitalize() if raw else "there"
 
 
 def _attach_shared_comments(leave_req: LeaveRequest) -> LeaveRequest:
-    """Attach a unified comment list without role or username prefixes."""
     entries = []
     for raw in (leave_req.agent_comment, leave_req.ops_note, leave_req.scheduler_note):
         text = (raw or "").strip()
@@ -1029,6 +1215,13 @@ def dashboard(request):
             end_date = form.cleaned_data["end_date"]
             days = form.cleaned_data["days"]
 
+            current_name = request.resolver_match.url_name if request.resolver_match else None
+            target_url = (
+                current_name
+                if current_name in {"agent_dashboard", "dashboard"}
+                else _role_dashboard_url_name(request.user)
+            )
+
             if not _acquire_submission_lock(
                 actor_id=request.user.id,
                 action="book_agent_leave",
@@ -1039,13 +1232,7 @@ def dashboard(request):
                 days=days,
             ):
                 messages.warning(request, "Duplicate leave submission ignored. Please wait a moment before retrying.")
-                current_name = request.resolver_match.url_name if request.resolver_match else None
-                target_url = (
-                    current_name
-                    if current_name in {"agent_dashboard", "dashboard"}
-                    else _role_dashboard_url_name(request.user)
-                )
-                return redirect(target_url)
+                return redirect_to_dashboard_tab(request, target_url, default_tab="booking")
 
             with transaction.atomic():
                 new_req = LeaveRequest.objects.create(
@@ -1058,20 +1245,16 @@ def dashboard(request):
                     status="pending",
                 )
                 _save_leave_attachment(request, new_req, form.cleaned_data.get("attachment"))
+            _clear_form_draft(request, "agent_leave")
             msg = f"New {new_req.get_leave_type_display()} request from {request.user.username} ({new_req.start_date} – {new_req.end_date}, {new_req.days}d)."
             notify_ops_managers_for_agent(request.user, f"{msg} Awaiting Ops review.")
             notify_team_leaders_for_agent(request.user, msg)
             notify_leave_booked_emails(request, new_req)
             messages.success(request, "Leave request submitted and sent to the Operations Manager for review.")
-            current_name = request.resolver_match.url_name if request.resolver_match else None
-            target_url = (
-                current_name
-                if current_name in {"agent_dashboard", "dashboard"}
-                else _role_dashboard_url_name(request.user)
-            )
-            return redirect(target_url)
+            return redirect_to_dashboard_tab(request, target_url, default_tab="booking")
     else:
-        form = LeaveRequestForm(user=request.user, profile=profile)
+        draft = _pop_form_draft(request, "agent_leave")
+        form = LeaveRequestForm(draft, user=request.user, profile=profile) if draft is not None else LeaveRequestForm(user=request.user, profile=profile)
 
     active_requests_qs = LeaveRequest.objects.filter(user=request.user).exclude(status="cancelled")
     _, balance_cards = _balance_cards(profile, active_requests_qs)
@@ -1105,15 +1288,23 @@ def staff_dashboard(request):
 
     raw_balances, balance_cards = _balance_cards(profile, LeaveRequest.objects.filter(user=request.user).exclude(status="cancelled"))
     pending_supervised = list(
-        LeaveRequest.objects.filter(status="pending", user__profile__leave_supervisor=request.user)
-        .select_related("user", "user__profile", "ops_reviewer", "scheduler_reviewer", "attachment")
-        .order_by("start_date")
+        _order_pending_chronologically(
+            LeaveRequest.objects.filter(status="pending", user__profile__leave_supervisor=request.user)
+            .select_related("user", "user__profile", "ops_reviewer", "scheduler_reviewer", "attachment")
+        )
     )
     for req in pending_supervised:
         _attach_shared_comments(req)
 
     notifications = list(Notification.objects.filter(recipient=request.user, is_read=False)[:15])
     role_slug = get_user_role(request.user) or "staff"
+
+    self_draft = _pop_form_draft(request, "staff_self_leave")
+    self_form = (
+        SelfLeaveRequestForm(self_draft, user=request.user, profile=profile)
+        if self_draft is not None
+        else SelfLeaveRequestForm(user=request.user, profile=profile)
+    )
 
     return render(
         request,
@@ -1123,7 +1314,7 @@ def staff_dashboard(request):
             "greeting_name": build_greeting_name(request, profile),
             "role_label": profile.role_obj.name if profile.role_obj else role_slug.replace("_", " ").title(),
             "supervisor": profile.leave_supervisor,
-            "self_form": SelfLeaveRequestForm(user=request.user, profile=profile),
+            "self_form": self_form,
             "balances": balance_cards,
             "annual_available": max(0, raw_balances.get("annual", {}).get("available", 0)),
             "history": my_requests,
@@ -1146,9 +1337,11 @@ def book_own_leave(request):
     profile = _get_or_create_profile(request.user)
     redirect_name = "tl_dashboard" if role == "team_leader" else _role_dashboard_url_name(request.user)
     default_tab = "booking" if redirect_name == "tl_dashboard" else "request"
+    draft_key = "tl_self_leave" if role == "team_leader" else "staff_self_leave"
+
     form = SelfLeaveRequestForm(request.POST, request.FILES, user=request.user, profile=profile)
     if not form.is_valid():
-        return _redirect_errors(request, form, redirect_name, default_tab=default_tab)
+        return _redirect_errors(request, form, redirect_name, default_tab=default_tab, draft_key=draft_key)
 
     leave_type = form.cleaned_data["leave_type"]
     start_date = form.cleaned_data["start_date"]
@@ -1164,6 +1357,7 @@ def book_own_leave(request):
         end_date=end_date,
         days=days,
     ):
+        _stash_form_draft(request, draft_key, request.POST)
         messages.warning(request, "Duplicate leave submission ignored. Please wait a moment before retrying.")
         return redirect_to_dashboard_tab(request, redirect_name, default_tab=default_tab)
 
@@ -1178,6 +1372,7 @@ def book_own_leave(request):
             status="pending",
         )
         _save_leave_attachment(request, new_req, form.cleaned_data.get("attachment"))
+    _clear_form_draft(request, draft_key)
     summary = f"{request.user.username} requested {new_req.get_leave_type_display()} ({new_req.start_date} – {new_req.end_date}, {new_req.days}d)"
     if profile.leave_supervisor:
         prefix = "TL " if role == "team_leader" else ""
@@ -1203,6 +1398,8 @@ def supervisor_review_leave(request, leave_id):
         return HttpResponseForbidden("No supervisor is assigned to this leave request.")
     if assigned_supervisor != request.user and not request.user.is_superuser:
         return HttpResponseForbidden("Only the assigned supervisor can review this leave request.")
+    if (get_user_role(request.user) or "").strip().lower() in OPS_READ_ONLY_ROLES and not request.user.is_superuser:
+        return HttpResponseForbidden("Read-only role cannot approve or reject leave requests.")
 
     action = (request.POST.get("action") or "").strip().lower()
     leave_req.ops_reviewer = request.user
@@ -1270,13 +1467,16 @@ def cancel_request(request, pk):
     if not _can_cancel_own_leave(request.user):
         return HttpResponseForbidden("You do not have permission to cancel leave requests.")
 
+    dashboard_name = _role_dashboard_url_name(request.user)
+    default_tab = "history" if dashboard_name in {"agent_dashboard", "dashboard"} else "history"
+
     leave_req = get_object_or_404(LeaveRequest, pk=pk, user=request.user)
     if leave_req.status not in DELETABLE_LEAVE_STATUSES:
         messages.warning(
             request,
             "Requests forwarded to the Scheduler (Ops Approved) cannot be deleted here.",
         )
-        return redirect_to_dashboard_tab(request, _role_dashboard_url_name(request.user), "history")
+        return redirect_to_dashboard_tab(request, dashboard_name, default_tab)
 
     previous_status = leave_req.status
     with transaction.atomic():
@@ -1289,7 +1489,7 @@ def cancel_request(request, pk):
         messages.success(request, "Pending leave request cancelled and removed.")
     else:
         messages.success(request, "Leave request removed from your history.")
-    return redirect_to_dashboard_tab(request, _role_dashboard_url_name(request.user), "history")
+    return redirect_to_dashboard_tab(request, dashboard_name, default_tab)
 
 
 @login_required
@@ -1323,15 +1523,34 @@ def download_leave_attachment(request, leave_id):
     return response
 
 
-@role_required("ops_manager")
+@login_required
 def ops_manager_dashboard(request):
+    blocked = _guard_access(
+        request,
+        lambda: _user_can_view_ops_dashboard(request.user),
+        redirect_to_own=True,
+    )
+    if blocked:
+        return blocked
+
+    is_read_only_ops = _is_read_only_ops_user(request.user)
     agent_profiles = filter_agent_profiles_for_user(request.user)
     agents_summary = [build_agent_leave_summary(p) for p in agent_profiles]
     balance_lookup = {item["user"].id: item["balances"] for item in agents_summary}
 
+    pending_qs = _order_pending_chronologically(
+        LeaveRequest.objects.filter(status__in=["pending", "ops_approved"]).select_related(
+            "user",
+            "user__profile",
+            "user__profile__leave_supervisor",
+            "ops_reviewer",
+            "scheduler_reviewer",
+            "attachment",
+        )
+    )
     pending_requests = [
         req
-        for req in LeaveRequest.objects.filter(status="pending").select_related("user", "user__profile", "user__profile__leave_supervisor", "ops_reviewer", "scheduler_reviewer", "attachment").order_by("start_date")
+        for req in pending_qs
         if getattr(getattr(req.user, "profile", None), "leave_supervisor_id", None) is None
         and user_can_manage_agent(request.user, req.user)
     ]
@@ -1347,23 +1566,43 @@ def ops_manager_dashboard(request):
         if user_can_manage_agent(request.user, req.user)
     )
     pending_supervised = list(
-        LeaveRequest.objects.filter(status="pending", user__profile__leave_supervisor=request.user)
-        .select_related("user", "user__profile", "ops_reviewer", "scheduler_reviewer", "attachment")
-        .order_by("start_date")
+        _order_pending_chronologically(
+            LeaveRequest.objects.filter(status="pending", user__profile__leave_supervisor=request.user)
+            .select_related("user", "user__profile", "ops_reviewer", "scheduler_reviewer", "attachment")
+        )
     )
     for req in pending_supervised:
         _attach_shared_comments(req)
 
-    leave_history = [
-        _attach_shared_comments(req)
-        for req in LeaveRequest.objects.filter(status__in=["approved", "rejected"])
-        .select_related("user", "user__profile", "ops_reviewer", "scheduler_reviewer", "attachment")
-        .order_by("-start_date", "-id")
+    history_rows = [
+        req
+        for req in LeaveRequest.objects.filter(
+            status__in=["pending", "ops_approved", "approved", "rejected"]
+        )
+        .select_related(
+            "user",
+            "user__profile",
+            "ops_reviewer",
+            "ops_reviewer__profile",
+            "scheduler_reviewer",
+            "attachment",
+        )
+        .order_by("-created_at", "-id")
         if user_can_manage_agent(request.user, req.user)
+    ]
+    tl_user_map = _build_tl_user_map(history_rows)
+    leave_history = [
+        _prepare_history_row(_attach_shared_comments(req), tl_user_map=tl_user_map)
+        for req in history_rows
     ]
 
     scoped_agents_qs = User.objects.filter(id__in=agent_profiles.values_list("user_id", flat=True)).order_by("username")
-    manual_form = ManualLeaveForm(agent_queryset=scoped_agents_qs)
+    manual_draft = _pop_form_draft(request, "ops_manual_leave")
+    manual_form = (
+        ManualLeaveForm(manual_draft, agent_queryset=scoped_agents_qs)
+        if manual_draft is not None
+        else ManualLeaveForm(agent_queryset=scoped_agents_qs)
+    )
     notifications = list(Notification.objects.filter(recipient=request.user, is_read=False)[:15])
 
     return render(
@@ -1378,6 +1617,7 @@ def ops_manager_dashboard(request):
             "awaiting_scheduler_count": awaiting_scheduler_count,
             "manual_form": manual_form,
             "assigned_programs": get_assigned_programs(request.user),
+            "is_read_only_ops": is_read_only_ops,
             "profile": _get_or_create_profile(request.user),
             "notifications": notifications,
             "unread_notifications_count": len(notifications),
@@ -1389,12 +1629,23 @@ def ops_manager_dashboard(request):
 @role_required("ops_manager")
 @require_POST
 def ops_review_leave(request, leave_id):
-    leave_req = get_object_or_404(LeaveRequest, id=leave_id, status="pending")
+    leave_req = get_object_or_404(LeaveRequest, id=leave_id)
+    if leave_req.status != "pending":
+        messages.info(
+            request,
+            f"Leave request for {leave_req.user.username} is already at stage '{leave_req.get_status_display()}'.",
+        )
+        return redirect_to_dashboard_tab(request, "ops_dashboard", "pending")
     assigned_supervisor = getattr(getattr(leave_req.user, "profile", None), "leave_supervisor", None)
     if assigned_supervisor and assigned_supervisor != request.user and not request.user.is_superuser:
         return HttpResponseForbidden("Only the assigned supervisor can review this leave request.")
     if not user_can_manage_agent(request.user, leave_req.user):
         return HttpResponseForbidden("You are not assigned to this agent's program.")
+    if _is_read_only_ops_user(request.user):
+        if _is_json_request(request):
+            return JsonResponse({"detail": "Read-only mode for All Programs."}, status=403)
+        messages.error(request, "Read-only mode: cannot approve or reject requests while assigned to All Programs.")
+        return redirect_to_dashboard_tab(request, "ops_dashboard", "pending")
 
     action = request.POST.get("action")
     is_tl_request = get_user_role(leave_req.user) == "team_leader"
@@ -1475,10 +1726,17 @@ def ops_update_leave_comment(request, leave_id):
         if _is_json_request(request):
             return JsonResponse({"detail": "You are not assigned to this agent's program."}, status=403)
         return HttpResponseForbidden("You are not assigned to this agent's program.")
+    if _is_read_only_ops_user(request.user):
+        if _is_json_request(request):
+            return JsonResponse({"detail": "Read-only mode for All Programs."}, status=403)
+        messages.error(request, "Read-only mode: cannot save comments while assigned to All Programs.")
+        return redirect_to_dashboard_tab(request, "ops_dashboard", default_tab="history")
 
+    prefix_match = _MANUAL_TAG_RE.match((leave_req.ops_note or "").strip())
+    prefix = prefix_match.group(0).strip() if prefix_match else ""
     note = (request.POST.get("note") or "").strip()
     update_fields = ["ops_note"]
-    leave_req.ops_note = note
+    leave_req.ops_note = f"{prefix} {note}".strip() if prefix else note
     if not leave_req.ops_reviewer_id:
         leave_req.ops_reviewer = request.user
         update_fields.append("ops_reviewer")
@@ -1506,10 +1764,103 @@ def ops_update_leave_comment(request, leave_id):
     return redirect_to_dashboard_tab(request, "ops_dashboard", default_tab="agents")
 
 
+@login_required
+def export_ops_leave_history_csv(request):
+    blocked = _guard_access(
+        request,
+        lambda: _user_can_view_ops_dashboard(request.user),
+        redirect_to_own=True,
+    )
+    if blocked:
+        return blocked
+
+    status_filter = (request.GET.get("status") or "all").strip().lower()
+    search_query = (request.GET.get("q") or "").strip().lower()
+    assigned_programs = get_assigned_programs(request.user)
+
+    allowed_statuses = ["pending", "ops_approved", "approved", "rejected"]
+    qs = list(
+        LeaveRequest.objects.filter(status__in=allowed_statuses)
+        .select_related("user", "user__profile", "ops_reviewer", "ops_reviewer__profile", "scheduler_reviewer")
+        .order_by("-created_at", "-id")
+    )
+    if status_filter in allowed_statuses:
+        qs = [r for r in qs if r.status == status_filter]
+    if assigned_programs is not None:
+        assigned_set = {p.lower() for p in assigned_programs}
+        qs = [
+            r for r in qs
+            if set(_user_program_scopes(r.user)) & assigned_set
+        ]
+
+    tl_user_map = _build_tl_user_map(qs)
+
+    response = HttpResponse(content_type="text/csv")
+    response["Content-Disposition"] = 'attachment; filename="ops_leave_history.csv"'
+    writer = csv.writer(response)
+    writer.writerow([
+        "agent",
+        "username",
+        "program",
+        "leave_type",
+        "start_date",
+        "end_date",
+        "calendar_days",
+        "booked_by",
+        "status",
+        "ops_reviewer",
+        "scheduler_reviewer",
+        "comments",
+    ])
+
+    for leave in qs:
+        profile = getattr(leave.user, "profile", None)
+        agent_name = (
+            (profile.full_name if profile and profile.full_name else "")
+            or leave.user.get_full_name()
+            or leave.user.username
+        )
+        program = profile.program if profile and profile.program else ""
+        prepared = _prepare_history_row(leave, tl_user_map=tl_user_map)
+        comments = " | ".join(prepared.history_comments)
+
+        if search_query:
+            haystack = " ".join([
+                agent_name,
+                leave.user.username,
+                program,
+                leave.get_leave_type_display(),
+                prepared.booked_by_label,
+                leave.get_status_display(),
+                comments,
+            ]).lower()
+            if search_query not in haystack:
+                continue
+
+        writer.writerow([
+            agent_name,
+            leave.user.username,
+            program,
+            leave.get_leave_type_display(),
+            leave.start_date.isoformat(),
+            leave.end_date.isoformat(),
+            leave.days,
+            prepared.booked_by_label,
+            leave.get_status_display(),
+            leave.ops_reviewer.username if leave.ops_reviewer else "",
+            leave.scheduler_reviewer.username if leave.scheduler_reviewer else "",
+            comments,
+        ])
+
+    return response
+
+
 @role_required("scheduler")
 def scheduler_dashboard(request):
     assigned = get_assigned_programs(request.user)
-    pending_qs = LeaveRequest.objects.filter(status="ops_approved").select_related("user", "ops_reviewer", "scheduler_reviewer", "attachment").order_by("start_date")
+    pending_qs = _order_pending_chronologically(
+        LeaveRequest.objects.filter(status="ops_approved").select_related("user", "ops_reviewer", "scheduler_reviewer", "attachment")
+    )
     approved_qs = LeaveRequest.objects.filter(status="approved").select_related("user", "ops_reviewer", "scheduler_reviewer", "attachment").order_by("-start_date")
     rejected_qs = LeaveRequest.objects.filter(status="rejected").select_related("user", "ops_reviewer", "scheduler_reviewer", "attachment").order_by("-start_date")
     leave_history_qs = LeaveRequest.objects.filter(status__in=["approved", "rejected"]).select_related("user", "ops_reviewer", "scheduler_reviewer", "attachment").order_by("-start_date", "-id")
@@ -1647,7 +1998,9 @@ def team_leader_dashboard(request):
     agent_profiles = filter_agent_profiles_for_user(request.user)
     agents_summary = [build_agent_leave_summary(p) for p in agent_profiles]
     assigned = get_assigned_programs(request.user)
-    pending_qs = LeaveRequest.objects.filter(user__profile__role="agent", status__in=["pending", "ops_approved"]).select_related("user", "ops_reviewer", "scheduler_reviewer", "attachment").order_by("start_date")
+    pending_qs = _order_pending_chronologically(
+        LeaveRequest.objects.filter(user__profile__role="agent", status__in=["pending", "ops_approved"]).select_related("user", "ops_reviewer", "scheduler_reviewer", "attachment")
+    )
     approved_qs = LeaveRequest.objects.filter(user__profile__role="agent", status="approved").select_related("user", "ops_reviewer", "scheduler_reviewer", "attachment").order_by("-start_date")
     history_qs = LeaveRequest.objects.filter(user__profile__role="agent", status__in=["approved", "rejected"]).select_related("user", "ops_reviewer", "scheduler_reviewer", "attachment").order_by("-start_date", "-id")
     if assigned is not None:
@@ -1660,7 +2013,12 @@ def team_leader_dashboard(request):
     leave_history = [_attach_shared_comments(r) for r in history_qs]
 
     scoped_agents_qs = User.objects.filter(id__in=agent_profiles.values_list("user_id", flat=True)).order_by("username")
-    manual_form = ManualLeaveForm(agent_queryset=scoped_agents_qs)
+    manual_draft = _pop_form_draft(request, "tl_manual_leave")
+    manual_form = (
+        ManualLeaveForm(manual_draft, agent_queryset=scoped_agents_qs)
+        if manual_draft is not None
+        else ManualLeaveForm(agent_queryset=scoped_agents_qs)
+    )
 
     profile = _get_or_create_profile(request.user)
     my_leave_requests = list(
@@ -1674,14 +2032,28 @@ def team_leader_dashboard(request):
 
     _, my_balances = _balance_cards(profile, LeaveRequest.objects.filter(user=request.user).exclude(status="cancelled"))
     pending_supervised = list(
-        LeaveRequest.objects.filter(status="pending", user__profile__leave_supervisor=request.user)
-        .select_related("user", "user__profile", "ops_reviewer", "scheduler_reviewer", "attachment")
-        .order_by("start_date")
+        _order_pending_chronologically(
+            LeaveRequest.objects.filter(status="pending", user__profile__leave_supervisor=request.user)
+            .select_related("user", "user__profile", "ops_reviewer", "scheduler_reviewer", "attachment")
+        )
     )
     for req in pending_supervised:
         _attach_shared_comments(req)
 
     notifications = list(Notification.objects.filter(recipient=request.user, is_read=False)[:15])
+
+    tl_booking_draft = _pop_form_draft(request, "tl_booking")
+    tl_booking_form = (
+        TeamLeaderBookLeaveForm(tl_booking_draft, agent_queryset=scoped_agents_qs, actor=request.user)
+        if tl_booking_draft is not None
+        else TeamLeaderBookLeaveForm(agent_queryset=scoped_agents_qs, actor=request.user)
+    )
+    tl_self_draft = _pop_form_draft(request, "tl_self_leave")
+    tl_self_form = (
+        TeamLeaderSelfLeaveForm(tl_self_draft, user=request.user, profile=profile)
+        if tl_self_draft is not None
+        else TeamLeaderSelfLeaveForm(user=request.user, profile=profile)
+    )
 
     return render(
         request,
@@ -1695,8 +2067,8 @@ def team_leader_dashboard(request):
             "assigned_programs": assigned,
             "profile": profile,
             "caps": _build_leave_caps(request.user),
-            "tl_booking_form": TeamLeaderBookLeaveForm(agent_queryset=scoped_agents_qs, actor=request.user),
-            "tl_self_form": TeamLeaderSelfLeaveForm(user=request.user, profile=profile),
+            "tl_booking_form": tl_booking_form,
+            "tl_self_form": tl_self_form,
             "my_leave_requests": my_leave_requests,
             "my_balances": my_balances,
             "pending_supervised": pending_supervised,
@@ -1716,6 +2088,11 @@ def tl_book_own_leave(request):
 @require_POST
 def add_manual_leave(request):
     role = get_user_role(request.user)
+    draft_key = "tl_manual_leave" if role == "team_leader" else "ops_manual_leave"
+    if role == "ops_manager" and _is_read_only_ops_user(request.user):
+        _stash_form_draft(request, draft_key, request.POST)
+        messages.error(request, "Read-only mode: cannot manually add leave while assigned to All Programs.")
+        return redirect_to_dashboard_tab(request, "ops_dashboard", "pending")
     redirect_target = "tl_dashboard" if role == "team_leader" else "ops_dashboard"
     role_label = "TL" if role == "team_leader" else "OM"
     scoped_profiles = filter_agent_profiles_for_user(request.user)
@@ -1723,10 +2100,11 @@ def add_manual_leave(request):
 
     form = ManualLeaveForm(request.POST, agent_queryset=scoped_agents_qs)
     if not form.is_valid():
-        return _redirect_errors(request, form, redirect_target, default_tab="manual")
+        return _redirect_errors(request, form, redirect_target, default_tab="manual", draft_key=draft_key)
 
     agent = form.cleaned_data["agent"]
     if not user_can_manage_agent(request.user, agent):
+        _stash_form_draft(request, draft_key, request.POST)
         messages.error(request, f"You are not assigned to {agent.username}'s program.")
         return redirect_to_dashboard_tab(request, redirect_target, "manual")
 
@@ -1744,6 +2122,7 @@ def add_manual_leave(request):
         end_date=end_date,
         days=days,
     ):
+        _stash_form_draft(request, draft_key, request.POST)
         messages.warning(request, "Duplicate manual leave submission ignored. Please wait a moment before retrying.")
         return redirect_to_dashboard_tab(request, redirect_target, "manual")
 
@@ -1760,6 +2139,7 @@ def add_manual_leave(request):
             ops_reviewed_at=timezone.now(),
             ops_note=f"[Manual {role_label} Entry] {raw_note}" if raw_note else f"[Manual {role_label} Entry]",
         )
+    _clear_form_draft(request, draft_key)
     notify_user(agent, f"A {days}-day {dict(LeaveRequest.LEAVE_TYPE_CHOICES).get(leave_type, leave_type)} ({start_date} – {end_date}) was manually added and approved by {request.user.username}.")
     notify_manual_leave_emails(request, manual_req, added_by=request.user, actor_role=role_label, note=raw_note)
     messages.success(request, f"Added {days} approved leave day(s) for {agent.username}.")
@@ -1773,10 +2153,11 @@ def tl_book_agent_leave(request):
     scoped_agents_qs = User.objects.filter(id__in=scoped_profiles.values_list("user_id", flat=True)).order_by("username")
     form = TeamLeaderBookLeaveForm(request.POST, request.FILES, agent_queryset=scoped_agents_qs, actor=request.user)
     if not form.is_valid():
-        return _redirect_errors(request, form, "tl_dashboard", default_tab="booking")
+        return _redirect_errors(request, form, "tl_dashboard", default_tab="booking", draft_key="tl_booking")
 
     agent = form.cleaned_data["agent"]
     if not user_can_manage_agent(request.user, agent):
+        _stash_form_draft(request, "tl_booking", request.POST)
         messages.error(request, f"You are not assigned to {agent.username}'s program.")
         return redirect_to_dashboard_tab(request, "tl_dashboard", "booking")
 
@@ -1794,6 +2175,7 @@ def tl_book_agent_leave(request):
         end_date=end_date,
         days=days,
     ):
+        _stash_form_draft(request, "tl_booking", request.POST)
         messages.warning(request, "Duplicate leave submission ignored. Please wait a moment before retrying.")
         return redirect_to_dashboard_tab(request, "tl_dashboard", "booking")
 
@@ -1810,6 +2192,7 @@ def tl_book_agent_leave(request):
             status="pending",
         )
         _save_leave_attachment(request, booked_req, form.cleaned_data.get("attachment"), actor=request.user)
+    _clear_form_draft(request, "tl_booking")
     notify_ops_managers_for_agent(agent, f"TL {request.user.username} booked {booked_req.get_leave_type_display()} for {agent.username} ({booked_req.start_date} – {booked_req.end_date}, {booked_req.days}d) awaiting Ops review.")
     notify_leave_booked_emails(request, booked_req, booked_by=request.user)
     messages.success(request, f"Submitted leave request for {agent.username}. Sent to Operations Manager for approval.")
@@ -1907,10 +2290,11 @@ def hr_dashboard(request):
     can_manage_hr = can_manage_hr_accounts(request.user)
     staff_roles = [r for r in STAFF_EDITABLE_ROLES if r != "hr" or can_manage_hr]
     managers_and_leads = (
-        Profile.objects.filter(role__in=staff_roles)
+        Profile.objects.filter(Q(role__in=staff_roles) | Q(role_obj__slug__in=staff_roles))
         .exclude(user__is_superuser=True)
         .select_related("user", "role_obj", "leave_supervisor")
         .prefetch_related("assigned_programs")
+        .distinct()
         .order_by("role", "user__username")
     )
 
@@ -1931,12 +2315,23 @@ def hr_dashboard(request):
         supervisor_choices = list(User.objects.filter(is_active=True).order_by("username"))
         eligible_supervisor_users = User.objects.none()
 
-    leave_history_qs = (
-        LeaveRequest.objects.filter(status__in=["approved", "rejected"])
-        .select_related("user", "user__profile", "ops_reviewer", "scheduler_reviewer", "attachment")
-        .order_by("-start_date", "-id")
+    leave_history_rows = list(
+        LeaveRequest.objects.filter(status__in=["pending", "ops_approved", "approved", "rejected"])
+        .select_related(
+            "user",
+            "user__profile",
+            "ops_reviewer",
+            "ops_reviewer__profile",
+            "scheduler_reviewer",
+            "attachment",
+        )
+        .order_by("-created_at", "-id")
     )
-    leave_history = [_attach_shared_comments(r) for r in leave_history_qs]
+    tl_user_map = _build_tl_user_map(leave_history_rows)
+    leave_history = [
+        _prepare_history_row(_attach_shared_comments(r), tl_user_map=tl_user_map)
+        for r in leave_history_rows
+    ]
 
     audit_qs, log_range, log_start_date, log_end_date = _filter_audit_logs_queryset(request)
     hr_audit_logs = audit_qs[:100] if can_manage_hr else HRAuditLog.objects.none()
@@ -2053,8 +2448,12 @@ def hr_delete_program(request, program_id):
 @role_required("hr", "hr_head")
 @require_POST
 def hr_assign_programs(request):
-    staff_profile = get_object_or_404(Profile, id=request.POST.get("profile_id"), role__in=STAFF_EDITABLE_ROLES)
-    if staff_profile.role == "hr" and not can_manage_hr_accounts(request.user):
+    staff_profile = get_object_or_404(
+        Profile,
+        Q(role__in=STAFF_EDITABLE_ROLES) | Q(role_obj__slug__in=STAFF_EDITABLE_ROLES),
+        id=request.POST.get("profile_id"),
+    )
+    if get_user_role(staff_profile.user) == "hr" and not can_manage_hr_accounts(request.user):
         return HttpResponseForbidden("Only the HR Head can modify HR accounts.")
 
     selected_ids = [int(x) for x in request.POST.getlist("assigned_programs") if x.isdigit()]
@@ -2073,7 +2472,7 @@ def hr_assign_programs(request):
         request,
         "assign_programs",
         staff_profile.user.username,
-        staff_profile.role,
+        get_user_role(staff_profile.user) or staff_profile.role,
         f"Assigned programs: {', '.join(final_names) if final_names else 'All Programs'}.",
     )
     messages.success(request, f"Updated {staff_profile.user.username} programs.")
@@ -2285,7 +2684,8 @@ def hr_add_staff(request):
         _sync_profile_programs(profile, merged_programs, program_ids=[p.id for p in selected_program_objs])
         log_hr_action(request, "add_staff", username, role, f"Name: {full_name}, Email: {email}, Supervisor: {supervisor.username if supervisor else 'None'}.")
 
-    messages.success(request, f"Created {role_obj.name if role_obj else role} '{full_name}' (temp password: 'Ubiquity2027').")
+    role_label = role_obj.name if role_obj else dict(ManualStaffCreateForm._get_role_choices()).get(role, role)
+    messages.success(request, f"Created {role_label} '{full_name}' (temp password: 'Ubiquity2027').")
     return redirect_to_dashboard_tab(request, "hr_dashboard", "onboarding")
 
 
@@ -2300,7 +2700,11 @@ def hr_delete_user(request, user_id):
         messages.error(request, "You cannot delete your own account.")
         return redirect_to_dashboard_tab(request, "hr_dashboard", "agent-list")
     target_role = get_user_role(target_user)
-    allowed = {"agent", *STAFF_EDITABLE_ROLES} if can_manage_hr_accounts(request.user) else {"agent", "ops_manager", "scheduler", "team_leader", *SUPPORT_STAFF_ROLES}
+    allowed = (
+        {"agent", *STAFF_EDITABLE_ROLES}
+        if can_manage_hr_accounts(request.user)
+        else {"agent", "ops_manager", *OPS_READ_ONLY_ROLES, "scheduler", "team_leader", *SUPPORT_STAFF_ROLES}
+    )
     if target_role not in allowed:
         messages.error(request, "You do not have permission to delete this account.")
         return redirect_to_dashboard_tab(request, "hr_dashboard", "agent-list")
@@ -2323,7 +2727,11 @@ def hr_manage_user_status(request, user_id):
         messages.error(request, "You cannot modify or delete your own account.")
         return redirect_to_dashboard_tab(request, "hr_dashboard", "agent-list")
     target_role = get_user_role(target_user)
-    allowed = {"agent", *STAFF_EDITABLE_ROLES} if can_manage_hr_accounts(request.user) else {"agent", "ops_manager", "scheduler", "team_leader", *SUPPORT_STAFF_ROLES}
+    allowed = (
+        {"agent", *STAFF_EDITABLE_ROLES}
+        if can_manage_hr_accounts(request.user)
+        else {"agent", "ops_manager", *OPS_READ_ONLY_ROLES, "scheduler", "team_leader", *SUPPORT_STAFF_ROLES}
+    )
     if target_role not in allowed:
         messages.error(request, "You do not have permission to manage this account.")
         return redirect_to_dashboard_tab(request, "hr_dashboard", "agent-list")
@@ -2349,8 +2757,12 @@ def hr_manage_user_status(request, user_id):
 @role_required("hr", "hr_head")
 @require_POST
 def hr_assign_supervisor(request):
-    staff_profile = get_object_or_404(Profile, id=request.POST.get("profile_id"), role__in=STAFF_EDITABLE_ROLES)
-    if staff_profile.role == "hr" and not can_manage_hr_accounts(request.user):
+    staff_profile = get_object_or_404(
+        Profile,
+        Q(role__in=STAFF_EDITABLE_ROLES) | Q(role_obj__slug__in=STAFF_EDITABLE_ROLES),
+        id=request.POST.get("profile_id"),
+    )
+    if get_user_role(staff_profile.user) == "hr" and not can_manage_hr_accounts(request.user):
         return HttpResponseForbidden("Only the HR Head can modify HR accounts.")
     supervisor_id = (request.POST.get("leave_supervisor_id") or "").strip()
     supervisor = get_object_or_404(User, id=supervisor_id, is_active=True) if supervisor_id else None
@@ -2359,7 +2771,7 @@ def hr_assign_supervisor(request):
         return redirect_to_dashboard_tab(request, "hr_dashboard", "assign-programs")
     staff_profile.leave_supervisor = supervisor
     staff_profile.save(update_fields=["leave_supervisor"])
-    log_hr_action(request, "manage_supervisors", staff_profile.user.username, staff_profile.role, f"Assigned leave supervisor: {supervisor.username if supervisor else 'None'}.")
+    log_hr_action(request, "manage_supervisors", staff_profile.user.username, get_user_role(staff_profile.user) or staff_profile.role, f"Assigned leave supervisor: {supervisor.username if supervisor else 'None'}.")
     messages.success(request, f"Updated leave supervisor for {staff_profile.user.username}.")
     return redirect_to_dashboard_tab(request, "hr_dashboard", "assign-programs")
 
@@ -2404,7 +2816,11 @@ def hr_reset_security_questions(request, user_id):
         messages.error(request, "You cannot reset your own security questions here.")
         return redirect_to_dashboard_tab(request, "hr_dashboard", "agent-list")
     target_role = get_user_role(target_user)
-    allowed = {"agent", *STAFF_EDITABLE_ROLES, "hr_head"} if can_manage_hr_accounts(request.user) else {"agent", "ops_manager", "scheduler", "team_leader", *SUPPORT_STAFF_ROLES}
+    allowed = (
+        {"agent", *STAFF_EDITABLE_ROLES, "hr_head"}
+        if can_manage_hr_accounts(request.user)
+        else {"agent", "ops_manager", *OPS_READ_ONLY_ROLES, "scheduler", "team_leader", *SUPPORT_STAFF_ROLES}
+    )
     if target_role not in allowed:
         return HttpResponseForbidden("You do not have permission to reset this account.")
 
@@ -2424,14 +2840,22 @@ def hr_reset_security_questions(request, user_id):
 @role_required("hr", "hr_head")
 @require_POST
 def hr_edit_staff(request, profile_id):
-    staff_profile = get_object_or_404(Profile, id=profile_id, role__in=STAFF_EDITABLE_ROLES)
-    if staff_profile.role == "hr" and not can_manage_hr_accounts(request.user):
+    staff_profile = get_object_or_404(
+        Profile,
+        Q(role__in=STAFF_EDITABLE_ROLES) | Q(role_obj__slug__in=STAFF_EDITABLE_ROLES),
+        id=profile_id,
+    )
+    if get_user_role(staff_profile.user) == "hr" and not can_manage_hr_accounts(request.user):
         return HttpResponseForbidden("Only the HR Head can modify HR accounts.")
 
     full_name = _normalize_and_validate_full_name(request.POST.get("full_name") or "")
     email = (request.POST.get("email") or "").strip().lower()
     role = (request.POST.get("role") or staff_profile.role).strip()
-    allowed_roles = set(STAFF_EDITABLE_ROLES) if can_manage_hr_accounts(request.user) else {"ops_manager", "scheduler", "team_leader", *SUPPORT_STAFF_ROLES}
+    allowed_roles = (
+        set(STAFF_EDITABLE_ROLES)
+        if can_manage_hr_accounts(request.user)
+        else {"ops_manager", *OPS_READ_ONLY_ROLES, "scheduler", "team_leader", *SUPPORT_STAFF_ROLES}
+    )
     if not email or role not in allowed_roles:
         messages.error(request, "Invalid email or unauthorized role.")
         return redirect_to_dashboard_tab(request, "hr_dashboard", "assign-programs")
@@ -2489,7 +2913,7 @@ def hr_edit_staff(request, profile_id):
 logger = logging.getLogger(__name__)
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 HR_EMAIL_ROLES = ("hr", "hr_head")
-_EMAIL_SLOTS = threading.Semaphore(3)  # cap concurrent SMTP connections in dev
+_EMAIL_SLOTS = threading.Semaphore(3)
 
 
 def log_hr_action(request, action, target_username="", target_role="", details=""):
@@ -2563,7 +2987,10 @@ def _send_email_safe(subject: str, body: str, recipients: list[str]) -> None:
                 finally:
                     close_old_connections()
 
-        threading.Thread(target=_worker, daemon=True).start()
+        if "locmem" in (getattr(settings, "EMAIL_BACKEND", "") or "").lower():
+            _worker()
+        else:
+            threading.Thread(target=_worker, daemon=True).start()
 
     try:
         transaction.on_commit(_deliver)
@@ -2714,7 +3141,6 @@ def notify_leave_booked_emails(request, leave_req: LeaveRequest, *, booked_by=No
         fallback_body=fallback_body,
     )
 
-    # HR receives emails for booked leave requests (and final approvals/rejections)
     _send_per_recipient_template_emails(
         "booked",
         request,
@@ -2838,8 +3264,12 @@ def mark_notification_read(request, pk=None):
 @role_required("hr", "hr_head")
 @require_POST
 def hr_remove_staff_program(request, profile_id):
-    staff_profile = get_object_or_404(Profile, id=profile_id, role__in=STAFF_EDITABLE_ROLES)
-    if staff_profile.role == "hr" and not can_manage_hr_accounts(request.user):
+    staff_profile = get_object_or_404(
+        Profile,
+        Q(role__in=STAFF_EDITABLE_ROLES) | Q(role_obj__slug__in=STAFF_EDITABLE_ROLES),
+        id=profile_id,
+    )
+    if get_user_role(staff_profile.user) == "hr" and not can_manage_hr_accounts(request.user):
         return HttpResponseForbidden("Only the HR Head can modify HR accounts.")
 
     program_name = (request.POST.get("program_name") or "").strip()
@@ -2857,8 +3287,93 @@ def hr_remove_staff_program(request, profile_id):
         request,
         "assign_programs",
         staff_profile.user.username,
-        staff_profile.role,
+        get_user_role(staff_profile.user) or staff_profile.role,
         f"Removed program '{program_name}'. Remaining: {', '.join(remaining) if remaining else 'All Programs'}.",
     )
     messages.success(request, f"Removed '{program_name}' from {staff_profile.user.username}.")
     return redirect_to_dashboard_tab(request, "hr_dashboard", "assign-programs")
+
+
+@role_required("hr", "hr_head")
+def export_hr_leave_history_csv(request):
+    status_filter = (request.GET.get("status") or "all").strip().lower()
+    search_query = (request.GET.get("q") or "").strip().lower()
+
+    allowed_statuses = ["pending", "ops_approved", "approved", "rejected"]
+    qs = list(
+        LeaveRequest.objects.filter(status__in=allowed_statuses)
+        .select_related(
+            "user",
+            "user__profile",
+            "ops_reviewer",
+            "ops_reviewer__profile",
+            "scheduler_reviewer",
+        )
+        .order_by("-created_at", "-id")
+    )
+    if status_filter in allowed_statuses:
+        qs = [r for r in qs if r.status == status_filter]
+
+    tl_user_map = _build_tl_user_map(qs)
+
+    response = HttpResponse(content_type="text/csv")
+    response["Content-Disposition"] = 'attachment; filename="hr_leave_history.csv"'
+    writer = csv.writer(response)
+    writer.writerow([
+        "agent_id",
+        "username",
+        "agent_name",
+        "program",
+        "leave_type",
+        "start_date",
+        "end_date",
+        "calendar_days",
+        "booked_by",
+        "status",
+        "ops_reviewer",
+        "scheduler_reviewer",
+        "comments",
+    ])
+
+    for leave in qs:
+        profile = getattr(leave.user, "profile", None)
+        agent_name = (
+            (profile.full_name if profile and profile.full_name else "")
+            or leave.user.get_full_name()
+            or leave.user.username
+        )
+        program = profile.program if profile and profile.program else ""
+        prepared = _prepare_history_row(leave, tl_user_map=tl_user_map)
+        comments = " | ".join(prepared.history_comments)
+
+        if search_query:
+            haystack = " ".join([
+                profile.agent_id if profile and profile.agent_id else "",
+                leave.user.username,
+                agent_name,
+                program,
+                leave.get_leave_type_display(),
+                prepared.booked_by_label,
+                leave.get_status_display(),
+                comments,
+            ]).lower()
+            if search_query not in haystack:
+                continue
+
+        writer.writerow([
+            profile.agent_id if profile else "",
+            leave.user.username,
+            agent_name,
+            program,
+            leave.get_leave_type_display(),
+            leave.start_date.isoformat(),
+            leave.end_date.isoformat(),
+            leave.days,
+            prepared.booked_by_label,
+            leave.get_status_display(),
+            leave.ops_reviewer.username if leave.ops_reviewer else "",
+            leave.scheduler_reviewer.username if leave.scheduler_reviewer else "",
+            comments,
+        ])
+
+    return response

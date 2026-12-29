@@ -77,6 +77,8 @@ urlpatterns = [
     path("hr/audit-logs/export/", views.export_hr_audit_logs_csv, name="export_hr_audit_logs_csv"),
     path("hr/audit-logs/clear/", views.clear_hr_audit_logs, name="clear_hr_audit_logs"),
     path("approved-leaves/export/", views.export_approved_leaves_csv, name="export_approved_leaves_csv"),
+    path("hr/leave-history/export.csv", views.export_hr_leave_history_csv, name="export_hr_leave_history_csv"),
+    path("ops/leave-history/export.csv", views.export_ops_leave_history_csv, name="export_ops_leave_history_csv"),
 
     # Notifications & attachments
     path("notifications/<int:pk>/read/", views.mark_notification_read, name="mark_notification_read"),

@@ -30,6 +30,10 @@ ROLE_GROUPS = {
             "approve_ops_leave",
         ],
     },
+    "senior_operations_manager": {
+        "label": "Senior Operations Manager",
+        "permissions": ["view_ops_dashboard"],
+    },
     "scheduler": {
         "label": "Scheduler",
         "permissions": ["view_admin_dashboard", "export_reports"],
@@ -57,6 +61,8 @@ ROLE_HOME_DASHBOARDS = {
     "staff": "/staff/dashboard/",
     "team_leader": "/team-leader/",
     "ops_manager": "/ops/",
+    "senior_operations_manager": "/ops/",
+    "senior_ops_manager": "/ops/",
     "scheduler": "/scheduler/",
     "hr": "/hr/",
     "hr_head": "/hr/",
@@ -67,7 +73,8 @@ PERMISSION_FALLBACK_DASHBOARDS = (
     ("manage_agents", "/hr/"),
     ("manage_staff", "/hr/"),
     ("approve_ops_leave", "/ops/"),
-    ("approve_team_leave", "/tl/"),
+    ("view_ops_dashboard", "/ops/"),
+    ("approve_team_leave", "/team-leader/"),
     ("export_reports", "/scheduler/"),
     ("view_admin_dashboard", "/admin/"),
 )

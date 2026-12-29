@@ -140,11 +140,17 @@ class Profile(models.Model):
         ("quality_analyst", "Quality Analyst"),
         ("trainer", "Trainer"),
         ("ops_manager", "Operations Manager"),
+        ("senior_operations_manager", "Senior Operations Manager"),
         ("scheduler", "Scheduler"),
         ("hr", "HR"),
         ("hr_head", "HR Head"),
     ]
-    MULTI_PROGRAM_ROLES = ("ops_manager", "team_leader", "scheduler")
+    MULTI_PROGRAM_ROLES = (
+        "ops_manager",
+        "senior_operations_manager",
+        "team_leader",
+        "scheduler",
+    )
 
     def is_hr_head(self):
         if self.role_obj_id and self.role_obj.slug == "hr_head":
@@ -176,7 +182,7 @@ class Profile(models.Model):
         help_text="Assigned supervisor who approves this user's personal leave requests.",
     )
     hire_date = models.DateField(default=timezone.now)
-    role = models.CharField(max_length=20, choices=ROLE_CHOICES, default="agent")
+    role = models.CharField(max_length=50, choices=ROLE_CHOICES, default="agent")
     role_obj = models.ForeignKey(
         Role,
         null=True,
@@ -371,10 +377,13 @@ class HRAuditLog(models.Model):
         ("bulk_upload", "Bulk Uploaded Agents"),
         ("edit_agent", "Edited Agent"),
         ("add_staff", "Added Staff Account"),
+        ("edit_staff", "Edited Staff Account"),
         ("add_program", "Added Program"),
         ("delete_program", "Removed Program"),
         ("assign_programs", "Updated Assigned Programs"),
         ("manage_supervisors", "Updated Leave Supervisors"),
+        ("manage_user_status", "Updated User Status"),
+        ("update_leave_comment", "Updated Leave Comment"),
         ("create_role", "Created Role"),
         ("delete_role", "Deleted Role"),
         ("update_role_permissions", "Updated Role Permissions"),

@@ -253,7 +253,7 @@ class ManualLeaveForm(forms.Form):
     days = forms.IntegerField(
         min_value=1,
         required=False,
-        widget=forms.NumberInput(attrs={"class": "note-input", "placeholder": "Auto (or exact days)"}),
+        widget=forms.NumberInput(attrs={"class": "note-input", "placeholder": "Auto"}),
     )
     note = forms.CharField(
         max_length=255,
@@ -330,7 +330,7 @@ class SingleAgentUploadForm(forms.Form):
     agent_id = forms.CharField(
         max_length=50,
         label="Agent ID",
-        widget=forms.TextInput(attrs={"class": "note-input", "placeholder": "e.g. UBQ-1042"}),
+        widget=forms.TextInput(attrs={"class": "note-input", "placeholder": "e.g. 1042"}),
     )
     agent_name = forms.CharField(
         max_length=150,
@@ -446,6 +446,7 @@ class ManualStaffCreateForm(forms.Form):
         ("quality_analyst", "Quality Analyst"),
         ("trainer", "Trainer"),
         ("ops_manager", "Operations Manager"),
+        ("senior_operations_manager", "Senior Operations Manager"),
         ("scheduler", "Scheduler"),
         ("hr", "HR"),
     ]
@@ -487,13 +488,23 @@ class ManualStaffCreateForm(forms.Form):
             active_roles = list(
                 Role.objects.filter(is_active=True)
                 .exclude(dashboard_tier=Role.DashboardTier.AGENT)
-                .exclude(slug__in=["agent", "hr_head"])
+                .exclude(slug__in=["agent", "hr_head", "admin"])
                 .order_by("name")
                 .values_list("slug", "name")
             )
         except (OperationalError, ProgrammingError):
             return fallback
-        return active_roles or fallback
+
+        if not active_roles:
+            return fallback
+
+        seen_slugs = {slug.lower() for slug, _ in active_roles}
+        merged = list(active_roles)
+        for slug, label in fallback:
+            if slug.lower() not in seen_slugs:
+                merged.append((slug, label))
+                seen_slugs.add(slug.lower())
+        return merged
 
     def clean_email(self):
         email = (self.cleaned_data.get("email") or "").strip().lower()

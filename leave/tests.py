@@ -1,3 +1,5 @@
+import csv
+import io
 import tempfile
 from datetime import date, timedelta
 from unittest.mock import patch
@@ -18,6 +20,7 @@ from .models import (
     Notification,
     Permission,
     Profile,
+    Program,
     Role,
     RolePermission,
     UserSecurityQuestions,
@@ -38,11 +41,17 @@ def _next_weekend_range():
 def _ensure_role(role_slug: str) -> Role:
     role = Role.objects.filter(slug__iexact=role_slug).first()
     if not role:
+        if role_slug == "agent":
+            url_name = "agent_dashboard"
+        elif role_slug in {"senior_operations_manager", "senior_ops_manager", "ops_manager"}:
+            url_name = "ops_dashboard"
+        else:
+            url_name = "admin_dashboard"
         role = Role.objects.create(
             name=role_slug.replace("_", " ").title(),
             slug=role_slug,
             dashboard_tier=Role.DashboardTier.AGENT if role_slug == "agent" else Role.DashboardTier.ADMIN,
-            dashboard_url_name="agent_dashboard" if role_slug == "agent" else "admin_dashboard",
+            dashboard_url_name=url_name,
             is_active=True,
         )
     return role
@@ -104,6 +113,13 @@ class BaseDeskEscapeTestCase(TestCase):
             must_change_password=must_change_password,
             agent_id=agent_id,
         )
+        if programs:
+            prog_objs = []
+            for name in [p.strip() for p in programs.split(",") if p.strip()]:
+                prog_obj, _ = Program.objects.get_or_create(name=name, defaults={"is_active": True})
+                prog_objs.append(prog_obj)
+            profile.assigned_programs.set(prog_objs)
+            profile.sync_programs_text()
         return user, profile
 
     def attach_security_questions(self, user, answers=("Maple Grove", "Accra", "Rex")):
@@ -120,7 +136,7 @@ class BaseDeskEscapeTestCase(TestCase):
 
 class SecurityQuestionsAuthTests(BaseDeskEscapeTestCase):
     def test_middleware_forces_setup_and_blocks_other_pages(self):
-        agent, profile = self.make_user("agent.setup", must_change_password=True)
+        _, profile = self.make_user("agent.setup", must_change_password=True)
         self.client.login(username="agent.setup", password="Password!2027")
 
         resp = self.client.get(reverse("agent_dashboard"))
@@ -270,7 +286,7 @@ class WeekendLeaveAndBalanceTests(BaseDeskEscapeTestCase):
                 "agent_comment": "Weekend bereavement",
             },
         )
-        self.assertRedirects(resp, reverse("agent_dashboard"))
+        self.assertRedirectsToTab(resp, "agent_dashboard", tab="booking")
 
         req = LeaveRequest.objects.get(user=agent)
         self.assertEqual(req.days, 2)
@@ -284,7 +300,7 @@ class WeekendLeaveAndBalanceTests(BaseDeskEscapeTestCase):
 
     def test_team_leader_can_book_weekend_leave(self):
         agent, _ = self.make_user("agent.tlwknd", program="Customer Care")
-        tl, _ = self.make_user("tl.booking", role="team_leader", programs="Customer Care")
+        self.make_user("tl.booking", role="team_leader", programs="Customer Care")
         self.client.login(username="tl.booking", password="Password!2027")
 
         sat, sun = _next_weekend_range()
@@ -386,7 +402,7 @@ class TwoStageApprovalWorkflowTests(BaseDeskEscapeTestCase):
 
         self.client.login(username="agent.flow", password="Password!2027")
         cancel_resp = self.client.post(reverse("cancel_request", args=[req.pk]))
-        self.assertRedirects(cancel_resp, reverse("agent_dashboard"))
+        self.assertRedirectsToTab(cancel_resp, "agent_dashboard", tab="history")
         self.assertFalse(LeaveRequest.objects.filter(pk=req.pk).exists())
 
         req2 = LeaveRequest.objects.create(
@@ -410,7 +426,7 @@ class TwoStageApprovalWorkflowTests(BaseDeskEscapeTestCase):
 
         self.client.login(username="agent.flow", password="Password!2027")
         blocked_cancel = self.client.post(reverse("cancel_request", args=[req2.pk]))
-        self.assertRedirects(blocked_cancel, reverse("agent_dashboard"))
+        self.assertRedirectsToTab(blocked_cancel, "agent_dashboard", tab="history")
         req2.refresh_from_db()
         self.assertEqual(req2.status, "ops_approved")
 
@@ -493,7 +509,7 @@ class TwoStageApprovalWorkflowTests(BaseDeskEscapeTestCase):
 
 class RBACAndDashboardIsolationTests(BaseDeskEscapeTestCase):
     def test_agent_cannot_access_other_dashboards_or_actions(self):
-        agent, _ = self.make_user("agent.rbac", role="agent")
+        self.make_user("agent.rbac", role="agent")
         self.client.login(username="agent.rbac", password="Password!2027")
 
         for url_name in ("hr_dashboard", "ops_dashboard", "tl_dashboard", "scheduler_dashboard"):
@@ -522,6 +538,62 @@ class RBACAndDashboardIsolationTests(BaseDeskEscapeTestCase):
             resp = self.client.get(reverse("agent_dashboard"))
             self.assertRedirects(resp, reverse(expected_url))
             self.client.logout()
+
+    def test_senior_operations_manager_read_only_ops_access_and_blocked_mutations(self):
+        _grant_permission("senior_operations_manager", "view_ops_dashboard", "View Ops Dashboard")
+        viewer, _ = self.make_user("sr.ops", role="senior_operations_manager", programs="Customer Care")
+        agent, _ = self.make_user("agent.sr", program="Customer Care")
+        start = date.today() + timedelta(days=20)
+        req = LeaveRequest.objects.create(
+            user=agent,
+            leave_type="annual",
+            start_date=start,
+            end_date=start + timedelta(days=1),
+            days=2,
+            status="pending",
+        )
+
+        self.client.login(username="sr.ops", password="Password!2027")
+        dash_resp = self.client.get(reverse("ops_dashboard"))
+        self.assertEqual(dash_resp.status_code, 200)
+        self.assertNotContains(dash_resp, 'id="tab-manual-leave"')
+        self.assertNotContains(dash_resp, 'data-tab="manual-leave"')
+        self.assertContains(dash_resp, "Download Leave History (CSV)")
+
+        export_resp = self.client.get(reverse("export_ops_leave_history_csv"))
+        self.assertEqual(export_resp.status_code, 200)
+        self.assertIn("text/csv", export_resp["Content-Type"])
+
+        review_resp = self.client.post(
+            reverse("ops_review_leave", args=[req.pk]),
+            {"action": "approve", "note": "Should fail"},
+        )
+        self.assertIn(review_resp.status_code, (302, 403))
+        req.refresh_from_db()
+        self.assertEqual(req.status, "pending")
+
+        comment_resp = self.client.post(
+            reverse("ops_update_leave_comment", args=[req.pk]),
+            {"note": "Should fail"},
+        )
+        self.assertIn(comment_resp.status_code, (302, 403))
+        req.refresh_from_db()
+        self.assertEqual(req.ops_note, "")
+
+        manual_resp = self.client.post(
+            reverse("add_manual_leave"),
+            {
+                "agent": agent.pk,
+                "leave_type": "annual",
+                "start_date": (start + timedelta(days=10)).isoformat(),
+                "end_date": (start + timedelta(days=11)).isoformat(),
+                "days": "2",
+                "note": "Should fail",
+            },
+        )
+        self.assertIn(manual_resp.status_code, (302, 403))
+        self.assertEqual(LeaveRequest.objects.filter(user=agent).count(), 1)
+        self.assertIsNotNone(viewer)
 
     def test_superuser_can_delete_unused_custom_role_but_not_protected_or_in_use_role(self):
         User.objects.create_superuser(
@@ -686,7 +758,7 @@ class LeaveRequestAttachmentTests(BaseDeskEscapeTestCase):
             reverse("agent_dashboard"),
             self._weekend_payload(attachment=upload),
         )
-        self.assertRedirects(resp, reverse("agent_dashboard"))
+        self.assertRedirectsToTab(resp, "agent_dashboard", tab="booking")
 
         req = LeaveRequest.objects.get(user=agent)
         att = LeaveRequestAttachment.objects.get(leave_request=req)
@@ -703,7 +775,7 @@ class LeaveRequestAttachmentTests(BaseDeskEscapeTestCase):
         self.client.login(username="agent.nofile", password="Password!2027")
 
         resp = self.client.post(reverse("agent_dashboard"), self._weekend_payload())
-        self.assertRedirects(resp, reverse("agent_dashboard"))
+        self.assertRedirectsToTab(resp, "agent_dashboard", tab="booking")
 
         req = LeaveRequest.objects.get(user=agent)
         self.assertFalse(LeaveRequestAttachment.objects.filter(leave_request=req).exists())
@@ -757,7 +829,7 @@ class LeaveRequestAttachmentTests(BaseDeskEscapeTestCase):
         )
         self.assertIn(resp.status_code, (200, 302))
         if resp.status_code == 302:
-            self.assertRedirects(resp, reverse("agent_dashboard"))
+            self.assertRedirectsToTab(resp, "agent_dashboard", tab="booking")
         self.assertFalse(
             LeaveRequestAttachment.objects.filter(leave_request__user=agent).exists()
         )
@@ -765,8 +837,8 @@ class LeaveRequestAttachmentTests(BaseDeskEscapeTestCase):
     def test_download_permissions_and_cancel_cleanup(self):
         _grant_permission("agent", ATTACH_LEAVE_FILES_PERMISSION, "Attach leave files")
         owner, _ = self.make_user("agent.owner", program="Customer Care", hire_days_ago=30)
-        other, _ = self.make_user("agent.other", program="Customer Care", hire_days_ago=30)
-        ops, _ = self.make_user("ops.viewer", role="ops_manager", programs="Customer Care")
+        self.make_user("agent.other", program="Customer Care", hire_days_ago=30)
+        self.make_user("ops.viewer", role="ops_manager", programs="Customer Care")
 
         sat, sun = _next_weekend_range()
         req = LeaveRequest.objects.create(
@@ -797,7 +869,7 @@ class LeaveRequestAttachmentTests(BaseDeskEscapeTestCase):
 
         self.client.login(username="agent.owner", password="Password!2027")
         cancel_resp = self.client.post(reverse("cancel_request", args=[req.pk]))
-        self.assertRedirects(cancel_resp, reverse("agent_dashboard"))
+        self.assertRedirectsToTab(cancel_resp, "agent_dashboard", tab="history")
         self.assertFalse(LeaveRequestAttachment.objects.filter(pk=att.pk).exists())
         self.assertFalse(att.file.storage.exists(stored_name))
 
@@ -834,7 +906,7 @@ class LeaveEmailNotificationTests(BaseDeskEscapeTestCase):
                     "agent_comment": "Booking email check",
                 },
             )
-        self.assertRedirects(resp, reverse("agent_dashboard"))
+        self.assertRedirectsToTab(resp, "agent_dashboard", tab="booking")
 
         recipients = self._all_recipients()
         self.assertIn(ops.email.lower(), recipients)
@@ -938,7 +1010,9 @@ class LeaveEmailNotificationTests(BaseDeskEscapeTestCase):
             self.assertIn(expected.lower(), recipients)
 
     def test_invalid_email_and_smtp_failure_do_not_block_leave_flow(self):
-        agent, _ = self.make_user("agent.badmail", email="not-an-email", program="Customer Care", hire_days_ago=30)
+        agent, _ = self.make_user(
+            "agent.badmail", email="not-an-email", program="Customer Care", hire_days_ago=30
+        )
         ops, _ = self.make_user("ops.badmail", role="ops_manager", programs="Customer Care")
         self.make_user("tl.badmail", role="team_leader", programs="Customer Care")
         self.make_user("hr.badmail", role="hr", programs="Customer Care")
@@ -958,6 +1032,162 @@ class LeaveEmailNotificationTests(BaseDeskEscapeTestCase):
                     },
                 )
 
-        self.assertRedirects(resp, reverse("agent_dashboard"))
+        self.assertRedirectsToTab(resp, "agent_dashboard", tab="booking")
         self.assertTrue(LeaveRequest.objects.filter(user=agent, status="pending").exists())
         self.assertTrue(Notification.objects.filter(recipient=ops).exists())
+
+
+class LeaveFormDraftPreservationTests(BaseDeskEscapeTestCase):
+    def test_staff_self_booking_preserves_draft_on_error_and_clears_on_success(self):
+        rta, _ = self.make_user("rta.draft", role="real_time_analyst", programs="Customer Care")
+        supervisor, _ = self.make_user("sup.draft", role="ops_manager", programs="Customer Care")
+        rta.profile.leave_supervisor = supervisor
+        rta.profile.save(update_fields=["leave_supervisor"])
+
+        self.client.login(username="rta.draft", password="Password!2027")
+
+        start = date.today() + timedelta(days=20)
+        end = start + timedelta(days=1)
+
+        bad_resp = self.client.post(
+            reverse("book_own_leave"),
+            {
+                "leave_type": "annual",
+                "start_date": end.isoformat(),
+                "end_date": start.isoformat(),
+                "agent_comment": "Keep my draft comment",
+                "return_tab": "request",
+            },
+        )
+        self.assertRedirectsToTab(bad_resp, "staff_dashboard", tab="request")
+
+        dash_after_error = self.client.get(reverse("staff_dashboard"))
+        self.assertEqual(dash_after_error.status_code, 200)
+        self.assertContains(dash_after_error, "Keep my draft comment")
+        self.assertEqual(
+            dash_after_error.context["self_form"].data.get("agent_comment"),
+            "Keep my draft comment",
+        )
+
+        # Subsequent GET without error should have popped/cleared the draft
+        dash_clean = self.client.get(reverse("staff_dashboard"))
+        self.assertIsNone(dash_clean.context["self_form"].data.get("agent_comment"))
+
+        ok_resp = self.client.post(
+            reverse("book_own_leave"),
+            {
+                "leave_type": "annual",
+                "start_date": start.isoformat(),
+                "end_date": end.isoformat(),
+                "agent_comment": "Valid request",
+                "return_tab": "request",
+            },
+        )
+        self.assertRedirectsToTab(ok_resp, "staff_dashboard", tab="request")
+        self.assertTrue(LeaveRequest.objects.filter(user=rta, status="pending").exists())
+
+        dash_after_ok = self.client.get(reverse("staff_dashboard"))
+        self.assertIsNone(dash_after_ok.context["self_form"].data.get("agent_comment"))
+
+    def test_ops_manual_leave_preserves_draft_on_error_and_clears_on_success(self):
+        agent, _ = self.make_user("agent.man.draft", program="Customer Care", hire_days_ago=240)
+        self.make_user("ops.man.draft", role="ops_manager", programs="Customer Care")
+        self.client.login(username="ops.man.draft", password="Password!2027")
+
+        start = date.today() + timedelta(days=20)
+        end = start + timedelta(days=1)
+
+        bad_resp = self.client.post(
+            reverse("add_manual_leave"),
+            {
+                "agent": agent.pk,
+                "leave_type": "annual",
+                "start_date": end.isoformat(),
+                "end_date": start.isoformat(),
+                "days": "5",
+                "note": "Emergency PTOUP note",
+                "return_tab": "manual",
+            },
+        )
+        self.assertRedirectsToTab(bad_resp, "ops_dashboard", tab="manual")
+
+        dash_error = self.client.get(reverse("ops_dashboard"))
+        self.assertEqual(dash_error.status_code, 200)
+        self.assertEqual(dash_error.context["manual_form"].data.get("note"), "Emergency PTOUP note")
+
+        ok_resp = self.client.post(
+            reverse("add_manual_leave"),
+            {
+                "agent": agent.pk,
+                "leave_type": "annual",
+                "start_date": start.isoformat(),
+                "end_date": end.isoformat(),
+                "days": "2",
+                "note": "Approved manual PTOUP",
+                "return_tab": "manual",
+            },
+        )
+        self.assertRedirectsToTab(ok_resp, "ops_dashboard", tab="manual")
+        self.assertTrue(LeaveRequest.objects.filter(user=agent, status="approved").exists())
+
+        dash_after_ok = self.client.get(reverse("ops_dashboard"))
+        self.assertIsNone(dash_after_ok.context["manual_form"].data.get("note"))
+
+
+class SeniorOpsLeaveHistoryAndExportTests(BaseDeskEscapeTestCase):
+    def test_senior_ops_sees_all_stages_and_can_export_filtered_csv(self):
+        agent_in_scope, _ = self.make_user("agent.sc", program="ConverseNow", hire_days_ago=365)
+        agent_out_scope, _ = self.make_user("agent.out", program="OtherProgram", hire_days_ago=365)
+        self.make_user(
+            "sr.ops.hist",
+            role="senior_operations_manager",
+            programs="ConverseNow",
+        )
+
+        base_start = date.today() + timedelta(days=30)
+        for offset, status in [
+            (0, "pending"),
+            (5, "ops_approved"),
+            (10, "approved"),
+            (15, "rejected"),
+        ]:
+            LeaveRequest.objects.create(
+                user=agent_in_scope,
+                leave_type="annual",
+                start_date=base_start + timedelta(days=offset),
+                end_date=base_start + timedelta(days=offset + 1),
+                days=2,
+                status=status,
+            )
+
+        LeaveRequest.objects.create(
+            user=agent_out_scope,
+            leave_type="annual",
+            start_date=base_start + timedelta(days=20),
+            end_date=base_start + timedelta(days=21),
+            days=2,
+            status="approved",
+        )
+
+        self.client.login(username="sr.ops.hist", password="Password!2027")
+        dash_resp = self.client.get(reverse("ops_dashboard"))
+        self.assertEqual(dash_resp.status_code, 200)
+        self.assertContains(dash_resp, "Download Leave History (CSV)")
+        self.assertContains(dash_resp, "ConverseNow")
+        self.assertEqual(len(dash_resp.context["leave_history"]), 4)
+
+        csv_resp = self.client.get(
+            reverse("export_ops_leave_history_csv"),
+            {"status": "ops_approved"},
+        )
+        self.assertEqual(csv_resp.status_code, 200)
+        self.assertIn("text/csv", csv_resp["Content-Type"])
+
+        rows = list(csv.reader(io.StringIO(csv_resp.content.decode("utf-8"))))
+        self.assertGreaterEqual(len(rows), 2)
+        header = rows[0]
+        status_idx = header.index("status")
+        username_idx = header.index("username")
+        for row in rows[1:]:
+            self.assertEqual(row[username_idx], "agent.sc")
+            self.assertEqual(row[status_idx], "Approved by Ops (Awaiting Scheduler)")
