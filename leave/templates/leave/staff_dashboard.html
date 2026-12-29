@@ -9,6 +9,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{% static 'leave/css/approver.css' %}">
+    <link rel="stylesheet" href="{% static 'leave/css/workspace.css' %}">
     <style>
       .staff-tabs-bar {
         display: flex;
@@ -155,12 +156,13 @@
             <span class="company-name" style="display:none;">UBIQUITY</span>
             <span class="role-badge">{{ role_label|default:"Staff" }}</span>
         </div>
+        <div class="portal-header-title">
+          <span class="portal-header-brand">DeskEscape</span>
+          <span class="portal-header-subtitle">Portal</span>
+        </div>
+        <div class="user-meta" style="position: relative; display: flex; align-items: center; gap: 0.75rem;">
         <div class="user-meta" style="position: relative;">
-            {% if profile.assigned_programs.exists %}
-                <span class="tag">Programs: {% for p in profile.assigned_programs.all %}{{ p.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</span>
-            {% elif profile.program %}
-                <span class="tag">Program: {{ profile.program }}</span>
-            {% endif %}
+            {% include "leave/_program_dropdown.html" %}
             <span>{{ profile.full_name|default:request.user.get_full_name|default:request.user.username }}</span>
 
             {% if can_export_leaves or caps.export_approved_leaves or request.user.is_superuser %}
@@ -321,7 +323,7 @@
                     </span>
                 </div>
 
-                <form method="post" action="{% url 'book_own_leave' %}" enctype="multipart/form-data" class="staff-form-grid">
+                <form method="post" action="{% url 'book_own_leave' %}" enctype="multipart/form-data" class="staff-form-grid" data-draft-key="staff_self_leave">
                     {% csrf_token %}
                     <input type="hidden" name="return_tab" value="request">
                     <div class="field-group">
@@ -627,6 +629,121 @@
 
           const initialTab = readSavedTab();
           activateTab(initialTab, { updateHash: Boolean(window.location.hash), persist: true });
+        })();
+
+        (function () {
+          const PREFIX = "leave_form_draft:staff:{{ request.user.id|default:'anon' }}:";
+          const hasErrorAlert = Boolean(document.querySelector(".alerts .alert.error, .alerts .alert.danger"));
+
+          function serializeForm(form) {
+            const data = {};
+            Array.from(form.elements).forEach((el) => {
+              if (!el.name || el.type === "file" || el.name === "csrfmiddlewaretoken" || el.name === "return_tab") return;
+              if (el.type === "checkbox" || el.type === "radio") {
+                if (!el.checked) return;
+                if (!data[el.name]) data[el.name] = [];
+                data[el.name].push(el.value);
+              } else {
+                data[el.name] = el.value;
+              }
+            });
+            return data;
+          }
+
+          function restoreForm(form, data) {
+            if (!data || typeof data !== "object") return;
+            Array.from(form.elements).forEach((el) => {
+              if (!el.name || !(el.name in data) || el.type === "file") return;
+              const val = data[el.name];
+              if (el.type === "checkbox" || el.type === "radio") {
+                const list = Array.isArray(val) ? val : [val];
+                el.checked = list.includes(el.value);
+              } else if (val !== undefined && val !== null) {
+                el.value = String(val);
+              }
+            });
+          }
+
+          document.querySelectorAll("form[data-draft-key]").forEach((form) => {
+            const key = PREFIX + form.dataset.draftKey;
+            try {
+              if (hasErrorAlert) {
+                const raw = sessionStorage.getItem(key);
+                if (raw) restoreForm(form, JSON.parse(raw));
+              } else {
+                sessionStorage.removeItem(key);
+              }
+            } catch (_) {}
+
+            form.addEventListener("submit", () => {
+              try {
+                sessionStorage.setItem(key, JSON.stringify(serializeForm(form)));
+              } catch (_) {}
+            });
+          });
+        })();
+
+        (function () {
+          const dropdowns = Array.from(document.querySelectorAll("[data-prog-dropdown]"));
+          if (!dropdowns.length) return;
+
+          function closeAll(exceptRoot = null) {
+            dropdowns.forEach((root) => {
+              if (root === exceptRoot) return;
+              const btn = root.querySelector(".prog-nav-dd__trigger");
+              const popover = root.querySelector(".prog-nav-dd__popover");
+              if (popover) popover.hidden = true;
+              if (btn) btn.setAttribute("aria-expanded", "false");
+            });
+          }
+
+          function positionPopover(btn, popover) {
+            const rect = btn.getBoundingClientRect();
+            const gap = 2;
+            popover.style.top = `${Math.round(rect.bottom + gap)}px`;
+            popover.style.left = "auto";
+            popover.style.right = `${Math.max(8, Math.round(window.innerWidth - rect.right))}px`;
+          }
+
+          dropdowns.forEach((root) => {
+            const btn = root.querySelector(".prog-nav-dd__trigger");
+            const popover = root.querySelector(".prog-nav-dd__popover");
+            if (!btn || !popover) return;
+
+            btn.addEventListener("click", (e) => {
+              e.stopPropagation();
+              const willOpen = popover.hidden;
+              closeAll(root);
+              if (willOpen) {
+                popover.hidden = false;
+                positionPopover(btn, popover);
+                btn.setAttribute("aria-expanded", "true");
+              } else {
+                popover.hidden = true;
+                btn.setAttribute("aria-expanded", "false");
+              }
+            });
+          });
+
+          document.addEventListener("click", (e) => {
+            if (!e.target.closest("[data-prog-dropdown]")) {
+              closeAll();
+            }
+          });
+
+          document.addEventListener("keydown", (e) => {
+            if (e.key === "Escape") closeAll();
+          });
+
+          window.addEventListener("resize", () => {
+            dropdowns.forEach((root) => {
+              const btn = root.querySelector(".prog-nav-dd__trigger");
+              const popover = root.querySelector(".prog-nav-dd__popover");
+              if (popover && !popover.hidden && btn) positionPopover(btn, popover);
+            });
+          });
+
+          window.addEventListener("scroll", () => closeAll(), true);
         })();
 
         (function () {

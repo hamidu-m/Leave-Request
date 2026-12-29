@@ -92,7 +92,7 @@ def notify_leave_booked(leave_obj, ops_managers=None) -> None:
     requester_email = (getattr(requester, "email", "") or "").strip().lower()
     recipients = [r for r in recipients if r.lower() != requester_email]
 
-    subject = f"New Leave Request: {_display_name(requester)}"
+    subject = f"New PTO Request: {_display_name(requester)}"
     body = (
         "A leave request has been submitted and requires review.\n\n"
         f"{_leave_summary(leave_obj)}\n"

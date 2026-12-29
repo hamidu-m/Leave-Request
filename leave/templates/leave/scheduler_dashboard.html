@@ -23,15 +23,16 @@
             <img class="company-logo" src="{% static 'leave/logo/ubiquity_logo_white.png' %}" alt="Ubiquity"
                     onerror="this.style.display='none'; this.nextElementSibling.style.display='inline';">
             <span class="company-name" style="display:none;">UBIQUITY</span>
-            <span class="role-badge">Layer 2 Final Approval</span>
-            <h1>Scheduler Dashboard</h1>
+            <span class="role-badge">Scheduler Dashboard</span>
+            
+        </div>
+        <div class="portal-header-title">
+            <span class="portal-header-brand">DeskEscape</span>
+            <span class="portal-header-subtitle">Portal</span>
         </div>
         <div class="user-meta" style="position: relative; display: flex; align-items: center; gap: 0.75rem;">
-            {% if assigned_programs %}
-                <span class="tag">Programs: {{ assigned_programs|join:", " }}</span>
-            {% else %}
-                <span class="tag">Programs: All</span>
-            {% endif %}
+        <div class="user-meta" style="position: relative; display: flex; align-items: center; gap: 0.75rem;">
+            {% include "leave/_program_dropdown.html" with program_empty_label="All Programs" %}
             <span>{{ profile.full_name|default:request.user.get_full_name|default:request.user.username }}</span>
 
             <button type="button" id="schedNotifBellBtn" class="notif-bell-btn" aria-label="Notifications" aria-expanded="false" aria-controls="schedNotifDropdown">
@@ -621,6 +622,70 @@
           const initialTab = readSavedTab();
           activateTab(initialTab, { updateHash: Boolean(window.location.hash), persist: true });
         })();
+    </script>
+    <script>
+      (function () {
+        const dropdowns = Array.from(document.querySelectorAll("[data-prog-dropdown]"));
+        if (!dropdowns.length) return;
+
+        function closeAll(exceptRoot = null) {
+          dropdowns.forEach((root) => {
+            if (root === exceptRoot) return;
+            const btn = root.querySelector(".prog-nav-dd__trigger");
+            const popover = root.querySelector(".prog-nav-dd__popover");
+            if (popover) popover.hidden = true;
+            if (btn) btn.setAttribute("aria-expanded", "false");
+          });
+        }
+
+        function positionPopover(btn, popover) {
+          const rect = btn.getBoundingClientRect();
+          const gap = 2;
+          popover.style.top = `${Math.round(rect.bottom + gap)}px`;
+          popover.style.left = "auto";
+          popover.style.right = `${Math.max(8, Math.round(window.innerWidth - rect.right))}px`;
+        }
+
+        dropdowns.forEach((root) => {
+          const btn = root.querySelector(".prog-nav-dd__trigger");
+          const popover = root.querySelector(".prog-nav-dd__popover");
+          if (!btn || !popover) return;
+
+          btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            const willOpen = popover.hidden;
+            closeAll(root);
+            if (willOpen) {
+              popover.hidden = false;
+              positionPopover(btn, popover);
+              btn.setAttribute("aria-expanded", "true");
+            } else {
+              popover.hidden = true;
+              btn.setAttribute("aria-expanded", "false");
+            }
+          });
+        });
+
+        document.addEventListener("click", (e) => {
+          if (!e.target.closest("[data-prog-dropdown]")) {
+            closeAll();
+          }
+        });
+
+        document.addEventListener("keydown", (e) => {
+          if (e.key === "Escape") closeAll();
+        });
+
+        window.addEventListener("resize", () => {
+          dropdowns.forEach((root) => {
+            const btn = root.querySelector(".prog-nav-dd__trigger");
+            const popover = root.querySelector(".prog-nav-dd__popover");
+            if (popover && !popover.hidden && btn) positionPopover(btn, popover);
+          });
+        });
+
+        window.addEventListener("scroll", () => closeAll(), true);
+      })();
     </script>
     <script>
       (function () {

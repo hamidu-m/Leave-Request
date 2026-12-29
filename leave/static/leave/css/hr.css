@@ -31,6 +31,46 @@ header.topbar,
   display: block;
 }
 
+/* Manage Leave Supervisors sizing */
+.hr-supervisor-panel {
+  grid-column: 1 / -1;
+}
+
+.hr-supervisor-form {
+  display: grid;
+  grid-template-columns: minmax(320px, 1fr) auto;
+  gap: 0.85rem;
+  align-items: end;
+  margin-bottom: 1.1rem;
+}
+
+.hr-supervisor-form .form-group {
+  min-width: 0;
+}
+
+.hr-supervisor-form select,
+.hr-supervisor-form input[type="text"] {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+}
+
+.hr-supervisor-table {
+  width: 100%;
+  table-layout: auto;
+}
+
+.hr-supervisor-table th,
+.hr-supervisor-table td {
+  white-space: nowrap;
+}
+
+.hr-supervisor-table td.hr-supervisor-notes-cell {
+  white-space: normal;
+  min-width: 240px;
+  max-width: 480px;
+}
+
 /* Filter modal grid (shared modal shell lives in workspace.css) */
 .filter-modal__body {
   display: grid;
@@ -514,6 +554,12 @@ button:disabled.is-loading {
 
 @media (max-width: 900px) {
   .hr-bento-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 860px) {
+  .hr-supervisor-form {
     grid-template-columns: 1fr;
   }
 }

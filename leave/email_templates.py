@@ -2,14 +2,14 @@ from django.template import Context, Template
 
 TEMPLATES = {
     "rejected": (
-        "Leave Request Rejected: {{ leave_type }} ({{ start_date }} – {{ end_date }})",
+        "PTO Request Rejected: {{ leave_type }} ({{ start_date }} – {{ end_date }})",
         """Hi {{ recipient_name }},
 
-Your leave request has been rejected.
+Your PTO request has been rejected.
 
 Details:
 - Employee: {{ employee_name }}
-- Leave Type: {{ leave_type }}
+- PTO Type: {{ leave_type }}
 - Dates: {{ start_date }} to {{ end_date }} ({{ days }} day(s))
 - Reviewed By: {{ reviewer_name }} ({{ reviewer_role }})
 - Reason / Note: {{ note }}
@@ -20,12 +20,12 @@ Portal: {{ portal_url }}""",
         "Leave Approved (Final): {{ employee_name }} — {{ leave_type }} ({{ start_date }} – {{ end_date }})",
         """Hi {{ recipient_name }},
 
-The following leave request has received final approval from the Scheduler.
+The following PTO request has received final approval from the Scheduler.
 
 Details:
 - Employee: {{ employee_name }} ({{ username }})
 - Program: {{ program }}
-- Leave Type: {{ leave_type }}
+- PTO Type: {{ leave_type }}
 - Dates: {{ start_date }} to {{ end_date }} ({{ days }} day(s))
 - Ops Reviewer: {{ ops_reviewer }}
 - Scheduler Reviewer: {{ scheduler_reviewer }}
@@ -34,15 +34,15 @@ Details:
 Portal: {{ portal_url }}""",
     ),
     "booked": (
-        "New Leave Request: {{ employee_name }} — {{ leave_type }} ({{ start_date }} – {{ end_date }})",
+        "New PTO Request: {{ employee_name }} — {{ leave_type }} ({{ start_date }} – {{ end_date }})",
         """Hi {{ recipient_name }},
 
-A new leave request has been submitted and is awaiting review.
+A new PTO request has been submitted and is awaiting review.
 
 Details:
 - Employee: {{ employee_name }} ({{ username }})
 - Program: {{ program }}
-- Leave Type: {{ leave_type }}
+- PTO Type: {{ leave_type }}
 - Dates: {{ start_date }} to {{ end_date }} ({{ days }} day(s))
 - Booked By: {{ booked_by }}
 - Comment: {{ comment }}
@@ -53,12 +53,12 @@ Portal: {{ portal_url }}""",
         "Action Required — Ready for Scheduler Review: {{ employee_name }} ({{ start_date }} – {{ end_date }})",
         """Hi {{ recipient_name }},
 
-Operations Management has approved this leave request and forwarded it to the Scheduler.
+Operations Management has approved this PTO request and forwarded it to the Scheduler.
 
 Details:
 - Employee: {{ employee_name }} ({{ username }})
 - Program: {{ program }}
-- Leave Type: {{ leave_type }}
+- PTO Type: {{ leave_type }}
 - Dates: {{ start_date }} to {{ end_date }} ({{ days }} day(s))
 - Ops Reviewer: {{ ops_reviewer }}
 - Ops Note: {{ note }}
@@ -66,15 +66,15 @@ Details:
 Portal: {{ portal_url }}""",
     ),
     "manual_added": (
-        "Manual Leave Added & Approved: {{ employee_name }} — {{ leave_type }} ({{ start_date }} – {{ end_date }})",
+        "Manual PTO Added & Approved: {{ employee_name }} — {{ leave_type }} ({{ start_date }} – {{ end_date }})",
         """Hi {{ recipient_name }},
 
-A leave entry has been manually added and approved.
+A PTO entry has been manually added and approved.
 
 Details:
 - Employee: {{ employee_name }} ({{ username }})
 - Program: {{ program }}
-- Leave Type: {{ leave_type }}
+- PTO Type: {{ leave_type }}
 - Dates: {{ start_date }} to {{ end_date }} ({{ days }} day(s))
 - Added By: {{ added_by }} ({{ actor_role }})
 - Note: {{ note }}

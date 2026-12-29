@@ -1,0 +1,31 @@
+{% if assigned_programs %}
+  <div class="prog-nav-dd" data-prog-dropdown>
+    <button
+      type="button"
+      class="prog-nav-dd__trigger"
+      aria-expanded="false"
+      aria-haspopup="menu"
+    >
+      <svg class="prog-nav-dd__icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+        <polyline points="14 2 14 8 20 8"></polyline>
+        <line x1="8" y1="13" x2="16" y2="13"></line>
+        <line x1="8" y1="17" x2="16" y2="17"></line>
+      </svg>
+      <span>Programs ({{ assigned_programs|length }})</span>
+      <span class="prog-nav-dd__caret" aria-hidden="true">&#9662;</span>
+    </button>
+
+    <div class="prog-nav-dd__popover" role="menu" hidden>
+      {% for prog in assigned_programs %}
+        <div class="prog-nav-dd__option" role="menuitem">{{ prog }}</div>
+      {% endfor %}
+    </div>
+  </div>
+{% elif program_empty_label %}
+  <div class="prog-nav-dd prog-nav-dd--static">
+    <span class="prog-nav-dd__trigger prog-nav-dd__trigger--static">
+      <span>Programs: {{ program_empty_label }}</span>
+    </span>
+  </div>
+{% endif %}

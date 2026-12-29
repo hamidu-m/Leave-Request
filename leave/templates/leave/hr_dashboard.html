@@ -8,6 +8,52 @@
     <link rel="stylesheet" href="{% static 'leave/css/approver.css' %}">
     <link rel="stylesheet" href="{% static 'leave/css/workspace.css' %}">
     <link rel="stylesheet" href="{% static 'leave/css/hr.css' %}">
+    <style>
+      .hr-supervisor-panel {
+        grid-column: 1 / -1;
+      }
+
+      .hr-supervisor-form {
+        display: grid;
+        grid-template-columns: minmax(280px, 1.4fr) minmax(300px, 1.6fr) auto;
+        gap: 0.85rem;
+        align-items: end;
+        margin-bottom: 1.1rem;
+      }
+
+      .hr-supervisor-form .form-group {
+        min-width: 0;
+      }
+
+      .hr-supervisor-form select,
+      .hr-supervisor-form input[type="text"] {
+        width: 100%;
+        max-width: none;
+        min-width: 0;
+      }
+
+      .hr-supervisor-table {
+        width: 100%;
+        table-layout: auto;
+      }
+
+      .hr-supervisor-table th,
+      .hr-supervisor-table td {
+        white-space: nowrap;
+      }
+
+      .hr-supervisor-table td.hr-supervisor-notes-cell {
+        white-space: normal;
+        min-width: 240px;
+        max-width: 480px;
+      }
+
+      @media (max-width: 860px) {
+        .hr-supervisor-form {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
 </head>
 <body>
     <header class="topbar">
@@ -16,7 +62,11 @@
                 onerror="this.style.display='none'; this.nextElementSibling.style.display='inline';">
             <span class="company-name" style="display:none;">UBIQUITY</span>
             <span class="role-badge">HR Portal</span>
-            <h1>{% if can_manage_hr_accounts %}Human Resource Dashboard (Head){% else %}HR Agent Onboarding &amp; Database{% endif %}</h1>
+            <h1>{% if can_manage_hr_accounts %}(Head){% else %}Onboarding &amp; Database{% endif %}</h1>
+        </div>
+        <div class="portal-header-title">
+          <span class="portal-header-brand">DeskEscape</span>
+          <span class="portal-header-subtitle">Portal</span>
         </div>
         <div class="user-meta">
             <span>{{ profile.full_name|default:request.user.get_full_name|default:request.user.username }}</span>
@@ -173,7 +223,7 @@
                             {% csrf_token %}
                             <div class="form-group">
                                 <label for="id_staff_username">Username</label>
-                                <input type="text" id="id_staff_username" name="username" required placeholder="e.g. ama.qa">
+                                <input type="text" id="id_staff_username" name="username" required placeholder="e.g. ama.mensah">
                             </div>
                             <div class="form-group">
                                 <label for="id_staff_full_name">Full Name</label>
@@ -181,7 +231,7 @@
                             </div>
                             <div class="form-group">
                                 <label for="id_staff_email">Email</label>
-                                <input type="email" id="id_staff_email" name="email" required placeholder="e.g. ama.qa@company.com">
+                                <input type="email" id="id_staff_email" name="email" required placeholder="e.g. ama.mensah@company.com">
                             </div>
                             <div class="form-group">
                                 <label for="id_staff_role">Role</label>
@@ -199,7 +249,7 @@
                             </div>
                             <div class="form-group">
                                 <label for="id_staff_hire_date">Hire Date</label>
-                                <input type="date" id="id_staff_hire_date" name="hire_date" value="{% now 'Y-m-d' %}">
+                                <input type="date" id="id_staff_hire_date" name="hire_date" value="{% now 'Y-m-d' %}" data-default-value="{% now 'Y-m-d' %}">
                             </div>
                             <div class="form-group form-group--full">
                                 <div class="program-field-compact" style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
@@ -409,35 +459,31 @@
             <!-- Tab 2: Assign Programs & Supervisors -->
             <div id="tab-assign-programs" class="hr-tab-panel" role="tabpanel">
                 <div class="hr-bento-grid">
-                    <section class="panel">
+                    <section class="panel hr-supervisor-panel">
                         <div class="panel-header">
                             <h2>Manage Leave Supervisors</h2>
                             <span class="subtext">Add or remove who can be selected as a <code>leave_supervisor</code> (OMs, TLs, Schedulers, HR, or other staff).</span>
                         </div>
 
-                        <form method="post" action="{% url 'hr_add_supervisor' %}" class="form-grid" style="margin-bottom: 1rem;">
-                            {% csrf_token %}
-                            <div class="form-group">
-                                <label for="id_supervisor_user">Add User to Supervisor List</label>
-                                <select id="id_supervisor_user" name="user_id" required class="note-input">
-                                    <option value="">-- Select user --</option>
-                                    {% for u in eligible_supervisor_users %}
-                                        <option value="{{ u.id }}">{{ u.username }}{% if u.profile.full_name %} — {{ u.profile.full_name }}{% endif %}</option>
-                                    {% endfor %}
-                                </select>
-                            </div>
-                            <div class="form-group">
-                                <label for="id_supervisor_notes">Notes (Optional)</label>
-                                <input type="text" id="id_supervisor_notes" name="notes" class="note-input" placeholder="e.g. FinTech QA Lead">
-                            </div>
-                            <div class="form-group" style="align-self: end;">
-                                <button type="submit" class="btn-approve" data-loading-text="Adding...">Add Supervisor</button>
-                            </div>
-                        </form>
+                        <form method="post" action="{% url 'hr_add_supervisor' %}" class="hr-supervisor-form">
+                          {% csrf_token %}
+                          <div class="form-group">
+                              <label for="id_supervisor_user">Add User to Supervisor List</label>
+                              <select id="id_supervisor_user" name="user_id" required class="note-input">
+                                  <option value="">-- Select user --</option>
+                                  {% for u in eligible_supervisor_users %}
+                                      <option value="{{ u.id }}">{{ u.profile.full_name|default:u.get_full_name|default:u.username }} (@{{ u.username }})</option>
+                                  {% endfor %}
+                              </select>
+                          </div>
+                          <div class="form-group" style="align-self: end;">
+                              <button type="submit" class="btn-approve" data-loading-text="Adding...">Add Supervisor</button>
+                          </div>
+                      </form>
 
                         {% if active_supervisors %}
                         <div class="table-wrap">
-                            <table>
+                            <table class="hr-supervisor-table">
                                 <thead>
                                     <tr>
                                         <th>Supervisor</th>
@@ -449,12 +495,12 @@
                                 <tbody>
                                     {% for sup in active_supervisors %}
                                     <tr>
-                                        <td><strong>@{{ sup.user.username }}</strong></td>
+                                        <td><strong>{{ sup.user.profile.full_name|default:sup.user.get_full_name|default:sup.user.username }}</strong></td>
                                         <td><span class="tag">{{ sup.user.profile.get_role_display|default:"User" }}</span></td>
-                                        <td>{{ sup.notes|default:"—" }}</td>
+                                        <td class="hr-supervisor-notes-cell">{{ sup.notes|default:"—" }}</td>
                                         <td>
                                             {% if not sup.user.is_superuser and sup.user.id != request.user.id %}
-                                            <form method="post" action="{% url 'hr_remove_supervisor' sup.id %}" style="margin: 0;" data-confirm="Remove @{{ sup.user.username|escapejs }} from the active supervisor list?" data-confirm-danger="1">
+                                            <form method="post" action="{% url 'hr_remove_supervisor' sup.id %}" style="margin: 0;" data-confirm="Remove {{ sup.user.profile.full_name|default:sup.user.get_full_name|default:sup.user.username|escapejs }} from the active supervisor list?" data-confirm-danger="1">
                                                 {% csrf_token %}
                                                 <button type="submit" class="hr-row-btn hr-row-btn--danger">Remove</button>
                                             </form>
@@ -504,7 +550,7 @@
                                         <td><span class="tag">{{ member.role_obj.name|default:member.get_role_display }}</span></td>
                                         <td>
                                             {% if member.leave_supervisor %}
-                                                <span class="tag">@{{ member.leave_supervisor.username }}</span>
+                                                <span class="tag">{{ member.leave_supervisor.profile.full_name|default:member.leave_supervisor.get_full_name|default:member.leave_supervisor.username }}</span>
                                             {% else %}
                                                 <span class="muted">None</span>
                                             {% endif %}
@@ -665,15 +711,20 @@
                         <div class="panel-header flex-between">
                             <div>
                                 <h2>Leave History</h2>
-                                <span class="subtext">Approved and rejected leave requests, including manual entries and comments.</span>
+                                <span class="subtext">All leave stages: pending, forwarded to scheduler, approved, and rejected.</span>
                             </div>
                             <div class="hr-toolbar-group">
                                 <select id="hrHistoryStatusFilter" class="hr-audit-filter-control" aria-label="Filter by status">
                                     <option value="all">All statuses</option>
+                                    <option value="pending">Pending Ops</option>
+                                    <option value="ops_approved">Forwarded to Scheduler</option>
                                     <option value="approved">Approved</option>
                                     <option value="rejected">Rejected</option>
                                 </select>
-                                <input type="search" id="hrHistorySearch" placeholder="Filter by agent, program, or comment..." class="hr-toolbar-search">
+                                <input type="search" id="hrHistorySearch" placeholder="Filter by agent, program..." class="hr-toolbar-search">
+                                <a id="hrDownloadHistoryBtn" href="{% url 'export_hr_leave_history_csv' %}" class="hr-btn-soft" style="height: 36px;">
+                                    &#11015; Download Leave History (CSV)
+                                </a>
                             </div>
                         </div>
 
@@ -687,7 +738,7 @@
                                         <th>Leave Type</th>
                                         <th>Date Range</th>
                                         <th>Calendar Days</th>
-                                        <th>Attachment</th>
+                                        <th>Booked By</th>
                                         <th>Status</th>
                                         <th>Comments</th>
                                     </tr>
@@ -701,33 +752,22 @@
                                         <td>{{ leave.start_date|date:"M d, Y" }} – {{ leave.end_date|date:"M d, Y" }}</td>
                                         <td><strong>{{ leave.days }}</strong></td>
                                         <td>
-                                            {% if leave.attachment %}
-                                                <a href="{% url 'download_leave_attachment' leave.pk %}" class="attachment-link" target="_blank" rel="noopener">
-                                                    {{ leave.attachment.original_name|default:"View file" }}
-                                                </a>
-                                            {% else %}
-                                                —
-                                            {% endif %}
+                                            <span class="tag">{{ leave.booked_by_label|default:"—" }}</span>
                                         </td>
                                         <td>
                                             <span class="status-badge {% if leave.status == 'approved' %}status-badge--approved{% elif leave.status == 'rejected' %}status-badge--rejected{% endif %}">
-                                                {{ leave.get_status_display }}
+                                                {% if leave.status == 'ops_approved' %}Forwarded to Scheduler{% else %}{{ leave.get_status_display }}{% endif %}
                                             </span>
                                         </td>
                                         <td>
-                                            {% if leave.shared_comments %}
+                                            {% if leave.history_comments %}
                                                 <div class="shared-comments-list">
-                                                    {% for c in leave.shared_comments %}
-                                                        <div>{{ c.text }}</div>
+                                                    {% for text in leave.history_comments %}
+                                                        <div>{{ text }}</div>
                                                     {% endfor %}
                                                 </div>
                                             {% else %}
-                                                <div class="shared-comments-list">
-                                                    {% if leave.agent_comment %}<div>{{ leave.agent_comment }}</div>{% endif %}
-                                                    {% if leave.ops_note %}<div>{{ leave.ops_note }}</div>{% endif %}
-                                                    {% if leave.scheduler_note %}<div>{{ leave.scheduler_note }}</div>{% endif %}
-                                                    {% if not leave.agent_comment and not leave.ops_note and not leave.scheduler_note %}—{% endif %}
-                                                </div>
+                                                <span class="muted">—</span>
                                             {% endif %}
                                         </td>
                                     </tr>
@@ -736,7 +776,7 @@
                             </table>
                         </div>
                         {% else %}
-                        <p class="empty-state">No approved or rejected leave requests yet.</p>
+                        <p class="empty-state">No leave requests found yet.</p>
                         {% endif %}
                     </section>
                 </div>
@@ -894,7 +934,7 @@
               <select id="editStaffSupervisor" name="leave_supervisor_id" class="note-input">
                 <option value="">-- No supervisor --</option>
                 {% for sup in supervisor_choices %}
-                  <option value="{{ sup.id }}">{{ sup.username }}</option>
+                  <option value="{{ sup.id }}">{{ sup.profile.full_name|default:sup.get_full_name|default:sup.username }} (@{{ sup.username }})</option>
                 {% endfor %}
               </select>
             </div>
@@ -1048,7 +1088,12 @@
     <script>
         (function () {
           function hasErrorAlert() {
-            return Boolean(document.querySelector(".alert, .alert-error, .errorlist"));
+            if (document.querySelector(".alert.error, .alert.danger, .alert-danger, .alert-error, .errorlist")) {
+              return true;
+            }
+            return Array.from(document.querySelectorAll(".alert")).some((el) =>
+              /\b(error|danger|invalid|already exists|required|failed)\b/i.test(el.className)
+            );
           }
 
           function draftKey(form) {
@@ -1057,11 +1102,30 @@
             return "hr_draft:" + window.location.pathname + ":" + id + ":" + action;
           }
 
+          function resetOnboardingForm(form) {
+            form.querySelectorAll('input[type="checkbox"][name="assigned_programs"]').forEach((cb) => {
+              cb.checked = false;
+            });
+            const summary = form.querySelector("#addStaffProgramsSummary");
+            if (summary) summary.textContent = "All Programs";
+
+            form.querySelectorAll("input[data-default-value], select[data-default-value]").forEach((el) => {
+              el.value = el.dataset.defaultValue || "";
+            });
+          }
+
+          const isError = hasErrorAlert();
+
           document.querySelectorAll("form[method='post'], form[method='POST']").forEach((form) => {
             if (form.classList.contains("logout-form")) return;
             const key = draftKey(form);
+            const action = (form.getAttribute("action") || "").toLowerCase();
+            const isOnboardingCreate =
+              action.includes("hr_add_staff") ||
+              action.includes("hr_add_single_agent") ||
+              action.includes("hr_add_program");
 
-            if (hasErrorAlert()) {
+            if (isError) {
               try {
                 const saved = JSON.parse(sessionStorage.getItem(key) || "null");
                 if (saved && typeof saved === "object") {
@@ -1076,12 +1140,22 @@
                       el.value = value;
                     }
                   });
+                  const summary = form.querySelector("#addStaffProgramsSummary");
+                  if (summary) {
+                    const checked = Array.from(
+                      form.querySelectorAll('input[type="checkbox"][name="assigned_programs"]:checked')
+                    ).map((cb) => cb.dataset.label || cb.closest("label")?.textContent?.trim() || "");
+                    summary.textContent = checked.length ? checked.join(", ") : "All Programs";
+                  }
                 }
               } catch (_) {}
             } else {
               try {
                 sessionStorage.removeItem(key);
               } catch (_) {}
+              if (isOnboardingCreate) {
+                resetOnboardingForm(form);
+              }
             }
 
             form.addEventListener("submit", () => {
@@ -1100,6 +1174,23 @@
               try {
                 sessionStorage.removeItem(key);
               } catch (_) {}
+              resetOnboardingForm(form);
+            });
+          });
+
+          window.addEventListener("pageshow", (event) => {
+            if (!event.persisted || hasErrorAlert()) return;
+            document.querySelectorAll("form[method='post'], form[method='POST']").forEach((form) => {
+              if (form.classList.contains("logout-form")) return;
+              const action = (form.getAttribute("action") || "").toLowerCase();
+              if (
+                action.includes("hr_add_staff") ||
+                action.includes("hr_add_single_agent") ||
+                action.includes("hr_add_program")
+              ) {
+                form.reset();
+                resetOnboardingForm(form);
+              }
             });
           });
         })();
@@ -1368,8 +1459,11 @@
             modal.style.display = "none";
           }
 
-          document.querySelectorAll(".edit-staff-btn").forEach((btn) => {
-            btn.addEventListener("click", () => openEditModal(btn));
+          document.addEventListener("click", (e) => {
+            const btn = e.target.closest(".edit-staff-btn");
+            if (!btn) return;
+            e.preventDefault();
+            openEditModal(btn);
           });
 
           closeBtn?.addEventListener("click", closeEditModal);
@@ -1434,7 +1528,20 @@
         (function () {
           const searchInput = document.getElementById("hrHistorySearch");
           const statusSelect = document.getElementById("hrHistoryStatusFilter");
+          const downloadLink = document.getElementById("hrDownloadHistoryBtn");
+          const baseExportUrl = downloadLink ? downloadLink.getAttribute("href").split("?")[0] : "";
           const rows = Array.from(document.querySelectorAll("#hrHistoryTable .hr-history-row"));
+
+          function syncExportLink() {
+            if (!downloadLink || !baseExportUrl) return;
+            const params = new URLSearchParams();
+            const status = (statusSelect?.value || "all").toLowerCase();
+            const term = (searchInput?.value || "").trim();
+            if (status && status !== "all") params.set("status", status);
+            if (term) params.set("q", term);
+            const qs = params.toString();
+            downloadLink.href = qs ? `${baseExportUrl}?${qs}` : baseExportUrl;
+          }
 
           function applyHistoryFilters() {
             const term = (searchInput?.value || "").trim().toLowerCase();
@@ -1446,10 +1553,13 @@
               const matchesText = !term || row.innerText.toLowerCase().includes(term);
               row.style.display = matchesStatus && matchesText ? "" : "none";
             });
+
+            syncExportLink();
           }
 
           searchInput?.addEventListener("input", applyHistoryFilters);
           statusSelect?.addEventListener("change", applyHistoryFilters);
+          syncExportLink();
         })();
 
         (function () {

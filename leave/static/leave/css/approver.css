@@ -46,15 +46,88 @@ table {
   font-family: inherit;
 }
 
-.topbar {
+.topbar,
+.top-navbar {
+    position: relative;
     background: var(--nav-bg);
     background-color: var(--nav-bg);
     background-image: none;
     color: rgb(255, 255, 255);
     padding: 1rem 2rem;
-    display: flex;
-    justify-content: space-between;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     align-items: center;
+    gap: 0.75rem;
+}
+
+.topbar .brand,
+.top-navbar > div:first-child {
+    grid-column: 1;
+    justify-self: start;
+    min-width: 0;
+}
+
+.portal-header-title {
+    grid-column: 2;
+    justify-self: center;
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.55rem;
+    color: rgb(255, 255, 255);
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.portal-header-brand {
+    font-size: 1.15rem;
+    font-weight: 800;
+    font-style: italic;
+    letter-spacing: -0.02em;
+}
+
+.portal-header-subtitle {
+    font-size: 1.05rem;
+    font-weight: 300;
+    letter-spacing: 0.01em;
+    color: rgba(255, 255, 255, 0.92);
+}
+
+.topbar .user-meta,
+.top-navbar .nav-user {
+    grid-column: 3;
+    justify-self: end;
+    min-width: 0;
+}
+
+@media (max-width: 1100px) {
+    .portal-header-subtitle {
+        display: none;
+    }
+
+    .topbar .user-meta,
+    .top-navbar .nav-user {
+        gap: 0.5rem;
+    }
+}
+
+@media (max-width: 900px) {
+    .topbar,
+    .top-navbar {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+    }
+
+    .portal-header-title {
+        order: 3;
+        flex-basis: 100%;
+        justify-content: center;
+        margin-top: 0.35rem;
+    }
+
+    .portal-header-subtitle {
+        display: inline;
+    }
 }
 
 .brand { display: flex; align-items: center; gap: 0.85rem; }
@@ -94,9 +167,63 @@ table {
 .search-input { min-width: 250px; }
 
 .table-wrap { overflow-x: auto; }
-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+table { width: 100%; border-collapse: collapse; table-layout: auto; font-size: 0.9rem; }
 th, td { text-align: left; padding: 0.85rem 0.75rem; border-bottom: 1px solid var(--border); }
 th { background: var(--surface-subtle); color: var(--muted); font-weight: 600; font-size: 0.8rem; text-transform: uppercase; }
+
+/* Scoped Leave History column sizing */
+#opsHistoryTable {
+  min-width: 1020px;
+}
+
+#opsHistoryTable th,
+#opsHistoryTable td {
+  vertical-align: top;
+}
+
+#opsHistoryTable th:nth-child(1),
+#opsHistoryTable td:nth-child(1) {
+  min-width: 135px;
+}
+
+#opsHistoryTable th:nth-child(2),
+#opsHistoryTable td:nth-child(2) {
+  min-width: 115px;
+}
+
+#opsHistoryTable th:nth-child(3),
+#opsHistoryTable td:nth-child(3) {
+  min-width: 130px;
+  white-space: nowrap;
+}
+
+#opsHistoryTable th:nth-child(4),
+#opsHistoryTable td:nth-child(4) {
+  min-width: 190px;
+  white-space: nowrap;
+}
+
+#opsHistoryTable th:nth-child(5),
+#opsHistoryTable td:nth-child(5) {
+  width: 96px;
+  white-space: nowrap;
+}
+
+#opsHistoryTable th:nth-child(6),
+#opsHistoryTable td:nth-child(6) {
+  min-width: 140px;
+}
+
+#opsHistoryTable th:nth-child(7),
+#opsHistoryTable td:nth-child(7) {
+  min-width: 180px;
+}
+
+#opsHistoryTable th:nth-child(8),
+#opsHistoryTable td:nth-child(8) {
+  min-width: 220px;
+  overflow-wrap: anywhere;
+}
 
 .agent-row { cursor: pointer; transition: background 0.15s; }
 .agent-row:hover { background: var(--surface-subtle); }

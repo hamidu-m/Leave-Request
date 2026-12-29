@@ -18,6 +18,66 @@
       .ops-tab-panel.is-active {
         display: block;
       }
+
+      button:disabled,
+      input:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+
+      #opsHistoryTable {
+        table-layout: auto;
+        min-width: 1020px;
+      }
+
+      #opsHistoryTable th,
+      #opsHistoryTable td {
+        vertical-align: top;
+      }
+
+      #opsHistoryTable th:nth-child(1),
+      #opsHistoryTable td:nth-child(1) {
+        min-width: 130px;
+      }
+
+      #opsHistoryTable th:nth-child(2),
+      #opsHistoryTable td:nth-child(2) {
+        min-width: 115px;
+      }
+
+      #opsHistoryTable th:nth-child(3),
+      #opsHistoryTable td:nth-child(3) {
+        min-width: 125px;
+        white-space: nowrap;
+      }
+
+      #opsHistoryTable th:nth-child(4),
+      #opsHistoryTable td:nth-child(4) {
+        min-width: 185px;
+        white-space: nowrap;
+      }
+
+      #opsHistoryTable th:nth-child(5),
+      #opsHistoryTable td:nth-child(5) {
+        width: 96px;
+        white-space: nowrap;
+      }
+
+      #opsHistoryTable th:nth-child(6),
+      #opsHistoryTable td:nth-child(6) {
+        min-width: 135px;
+      }
+
+      #opsHistoryTable th:nth-child(7),
+      #opsHistoryTable td:nth-child(7) {
+        min-width: 175px;
+      }
+
+      #opsHistoryTable th:nth-child(8),
+      #opsHistoryTable td:nth-child(8) {
+        min-width: 210px;
+        overflow-wrap: anywhere;
+      }
     </style>
 </head>
 <body>
@@ -26,15 +86,16 @@
             <img class="company-logo" src="{% static 'leave/logo/ubiquity_logo_white.png' %}" alt="Ubiquity"
                     onerror="this.style.display='none'; this.nextElementSibling.style.display='inline';">
             <span class="company-name" style="display:none;">UBIQUITY</span>
-            <span class="role-badge">Operations Approval</span>
-            <h1>Operations Manager Dashboard</h1>
+            <span class="role-badge">{% if is_read_only_ops %}Operations (Read-Only){% else %}Operations Manager{% endif %}</span>
+            
+        </div>
+        <div class="portal-header-title">
+            <span class="portal-header-brand">DeskEscape</span>
+            <span class="portal-header-subtitle">Portal</span>
         </div>
         <div class="user-meta" style="position: relative; display: flex; align-items: center; gap: 0.75rem;">
-            {% if assigned_programs %}
-                <span class="tag">Programs: {{ assigned_programs|join:", " }}</span>
-            {% else %}
-                <span class="tag">Programs: All</span>
-            {% endif %}
+        <div class="user-meta" style="position: relative; display: flex; align-items: center; gap: 0.75rem;">
+            {% include "leave/_program_dropdown.html" with program_empty_label="All Programs" %}
             <span>{{ profile.full_name|default:request.user.get_full_name|default:request.user.username }}</span>
 
             <button type="button" id="opsNotifBellBtn" class="notif-bell-btn" aria-label="Notifications" aria-expanded="false" aria-controls="opsNotifDropdown">
@@ -96,6 +157,7 @@
             </div>
 
             <div id="opsSidePaneGroups" role="tablist" aria-label="Operations Manager Sections">
+                {% if not is_read_only_ops %}
                 <div class="side-group">
                     <button type="button" class="side-group__toggle" aria-expanded="true">
                         <span class="side-group__label">Leave Actions</span>
@@ -108,6 +170,7 @@
                         </button>
                     </div>
                 </div>
+                {% endif %}
 
                 <div class="side-group">
                     <button type="button" class="side-group__toggle" aria-expanded="true">
@@ -115,7 +178,7 @@
                         <span class="side-group__chevron">&#9662;</span>
                     </button>
                     <div class="side-group__items">
-                        <button type="button" class="side-nav-btn" role="tab" aria-selected="false" data-tab="pending-requests" title="Pending Leave Requests">
+                        <button type="button" class="side-nav-btn{% if is_read_only_ops %} is-active{% endif %}" role="tab" aria-selected="{% if is_read_only_ops %}true{% else %}false{% endif %}" data-tab="pending-requests" title="Pending Leave Requests">
                             <span class="side-nav-icon" aria-hidden="true">&#9203;</span>
                             <span class="side-nav-label">Pending Leave Requests ({{ pending_count }})</span>
                         </button>
@@ -187,6 +250,7 @@
                 </div>
             </section>
 
+            {% if not is_read_only_ops %}
             <!-- Tab 1: Manually Add Approved Leave -->
             <div id="tab-manual-leave" class="ops-tab-panel is-active" role="tabpanel">
                 <section class="panel">
@@ -197,7 +261,7 @@
                         </span>
                     </div>
 
-                    <form method="post" action="{% url 'add_manual_leave' %}" class="emergency-grid">
+                    <form method="post" action="{% url 'add_manual_leave' %}" class="emergency-grid" data-draft-key="ops_manual_leave">
                         {% csrf_token %}
                         <input type="hidden" name="return_tab" value="manual">
                         <div class="field-group">
@@ -230,13 +294,22 @@
                     </form>
                 </section>
             </div>
+            {% endif %}
 
             <!-- Tab 2: Pending Leave Requests -->
-            <div id="tab-pending-requests" class="ops-tab-panel" role="tabpanel">
+            <div id="tab-pending-requests" class="ops-tab-panel{% if is_read_only_ops %} is-active{% endif %}" role="tabpanel">
                 <section class="panel">
                     <div class="panel-header">
-                        <h2>Pending Leave Requests (Stage 1)</h2>
-                        <span class="subtext">Approving forwards the request to the Scheduler for final approval.</span>
+                        <h2>Pending Leave Requests (Stage 1 &amp; In-Flight)</h2>
+                        <span class="subtext">
+                            {% if is_read_only_ops %}
+                                Read-only view: approvals and edits are disabled for this role or All Programs scope.
+                            {% elif not assigned_programs %}
+                                View-only mode: actions are disabled when assigned to All Programs.
+                            {% else %}
+                                Includes requests awaiting Stage 1 Ops review and requests forwarded to the Scheduler for final approval.
+                            {% endif %}
+                        </span>
                     </div>
 
                     {% if pending_requests %}
@@ -245,7 +318,7 @@
                             <thead>
                                 <tr>
                                     <th>Agent</th>
-                                    <th>Leave Type &amp; Comments</th>
+                                    <th>Leave Type, Stage &amp; Comments</th>
                                     <th>Date Range</th>
                                     <th>Calendar Days</th>
                                     <th>Attachment</th>
@@ -260,6 +333,11 @@
                                     <td><strong>{{ req.user.get_full_name|default:req.user.username }}</strong></td>
                                     <td>
                                         <span class="tag">{{ req.get_leave_type_display }}</span>
+                                        {% if req.status == "ops_approved" %}
+                                            <span class="status-badge" style="margin-left: 0.25rem;">Forwarded to Scheduler</span>
+                                        {% else %}
+                                            <span class="status-badge" style="margin-left: 0.25rem;">Pending Ops</span>
+                                        {% endif %}
                                         {% if req.shared_comments %}
                                             <div class="shared-comments-list">
                                                 {% for c in req.shared_comments %}
@@ -284,13 +362,38 @@
                                     <td>{{ req.current_balance }} d</td>
                                     <td>{{ req.created_at|date:"M d, H:i" }}</td>
                                     <td>
-                                        <form method="post" action="{% url 'ops_review_leave' req.id %}" class="decision-form">
-                                            {% csrf_token %}
-                                            <input type="hidden" name="return_tab" value="pending">
-                                            <input type="text" name="note" value="{{ req.ops_note }}" placeholder="Note for scheduler/agent..." class="note-input">
-                                            <button type="submit" name="action" value="approve" class="btn-approve">Approve &rarr; Scheduler</button>
-                                            <button type="submit" name="action" value="reject" class="btn-reject">Reject</button>
-                                        </form>
+                                        {% if req.status == "ops_approved" %}
+                                            <span class="muted">Awaiting Scheduler final approval</span>
+                                        {% elif is_read_only_ops %}
+                                            <span class="muted">Read-only</span>
+                                        {% else %}
+                                            <form method="post" action="{% url 'ops_review_leave' req.id %}" class="decision-form">
+                                                {% csrf_token %}
+                                                <input type="hidden" name="return_tab" value="pending">
+                                                <input
+                                                    type="text"
+                                                    name="note"
+                                                    value="{{ req.ops_note }}"
+                                                    placeholder="Note for scheduler/agent..."
+                                                    class="note-input"
+                                                    {% if not assigned_programs %}disabled{% endif %}
+                                                >
+                                                <button
+                                                    type="submit"
+                                                    name="action"
+                                                    value="approve"
+                                                    class="btn-approve"
+                                                    {% if not assigned_programs %}disabled aria-disabled="true" title="Read-only for All Programs"{% endif %}
+                                                >Approve &rarr; Scheduler</button>
+                                                <button
+                                                    type="submit"
+                                                    name="action"
+                                                    value="reject"
+                                                    class="btn-reject"
+                                                    {% if not assigned_programs %}disabled aria-disabled="true" title="Read-only for All Programs"{% endif %}
+                                                >Reject</button>
+                                            </form>
+                                        {% endif %}
                                     </td>
                                 </tr>
                                 {% endfor %}
@@ -364,13 +467,17 @@
                                     </td>
                                     <td>{{ req.created_at|date:"M d, H:i" }}</td>
                                     <td>
-                                        <form method="post" action="{% url 'supervisor_review_leave' req.id %}" class="decision-form">
-                                            {% csrf_token %}
-                                            <input type="hidden" name="return_tab" value="supervised">
-                                            <input type="text" name="note" value="{{ req.ops_note }}" placeholder="Review note..." class="note-input">
-                                            <button type="submit" name="action" value="approve" class="btn-approve">Approve</button>
-                                            <button type="submit" name="action" value="reject" class="btn-reject">Reject</button>
-                                        </form>
+                                        {% if is_read_only_ops %}
+                                            <span class="muted">Read-only</span>
+                                        {% else %}
+                                            <form method="post" action="{% url 'supervisor_review_leave' req.id %}" class="decision-form">
+                                                {% csrf_token %}
+                                                <input type="hidden" name="return_tab" value="supervised">
+                                                <input type="text" name="note" value="{{ req.ops_note }}" placeholder="Review note..." class="note-input">
+                                                <button type="submit" name="action" value="approve" class="btn-approve">Approve</button>
+                                                <button type="submit" name="action" value="reject" class="btn-reject">Reject</button>
+                                            </form>
+                                        {% endif %}
                                     </td>
                                 </tr>
                                 {% endfor %}
@@ -392,9 +499,11 @@
                             <span class="subtext">Click any agent row to inspect their approved leave dates and fixed leave balances.</span>
                         </div>
                         <div style="display: flex; gap: 0.45rem; flex-wrap: wrap; align-items: center;">
+                            {% if not is_read_only_ops %}
                             <a href="{% url 'export_approved_leaves_csv' %}" class="tag" style="text-decoration: none;">
                                 &#11015; Download Approved Leaves (CSV)
                             </a>
+                            {% endif %}
                             <input type="search" id="agentSearch" placeholder="Filter agents..." class="search-input">
                         </div>
                     </div>
@@ -493,15 +602,29 @@
                 </section>
             </div>
 
-            <!-- Tab 5: Leave History (All Approved & Rejected Leaves) -->
+            <!-- Tab 5: Leave History (All Stages) -->
             <div id="tab-leave-history" class="ops-tab-panel" role="tabpanel">
                 <section class="panel">
                     <div class="panel-header flex-between">
                         <div>
                             <h2>Leave History</h2>
-                            <span class="subtext">All approved and rejected leave requests in your assigned programs. Edit Ops comments anytime.</span>
+                            <span class="subtext">
+                                All leave stages: pending, forwarded to scheduler, approved, and rejected.
+                            </span>
                         </div>
-                        <input type="search" id="opsHistorySearch" placeholder="Filter by agent or status..." class="search-input">
+                        <div style="display: flex; gap: 0.45rem; flex-wrap: wrap; align-items: center;">
+                            <select id="opsHistoryStatusFilter" class="search-input" aria-label="Filter by status" style="min-width: 155px;">
+                                <option value="all">All statuses</option>
+                                <option value="pending">Pending (Ops Manager)</option>
+                                <option value="ops_approved">Forwarded to Scheduler</option>
+                                <option value="approved">Approved</option>
+                                <option value="rejected">Rejected</option>
+                            </select>
+                            <input type="search" id="opsHistorySearch" placeholder="Filter by agent, program..." class="search-input">
+                            <a id="opsDownloadHistoryBtn" href="{% url 'export_ops_leave_history_csv' %}" class="tag" style="text-decoration: none;">
+                                &#11015; Download Leave History (CSV)
+                            </a>
+                        </div>
                     </div>
 
                     {% if leave_history %}
@@ -510,38 +633,28 @@
                             <thead>
                                 <tr>
                                     <th>Agent</th>
-                                    <th>Type &amp; Comments</th>
+                                    <th>Program</th>
+                                    <th>Leave Type</th>
                                     <th>Date Range</th>
-                                    <th>Days</th>
-                                    <th>Attachment</th>
+                                    <th>Calendar Days</th>
+                                    <th>Booked By</th>
                                     <th>Status</th>
+                                    <th>Comments</th>
+                                    {% if not is_read_only_ops %}
                                     <th>Ops Note</th>
+                                    {% endif %}
                                 </tr>
                             </thead>
                             <tbody>
                                 {% for leave in leave_history %}
-                                <tr class="ops-history-row">
+                                <tr class="ops-history-row" data-status="{{ leave.status }}">
                                     <td><strong>{{ leave.user.get_full_name|default:leave.user.username }}</strong></td>
-                                    <td>
-                                        <span class="tag">{{ leave.get_leave_type_display }}</span>
-                                        {% if leave.shared_comments %}
-                                            <div class="shared-comments-list">
-                                                {% for c in leave.shared_comments %}
-                                                    <div>{{ c.text }}</div>
-                                                {% endfor %}
-                                            </div>
-                                        {% endif %}
-                                    </td>
+                                    <td>{{ leave.user.profile.program|default:"—" }}</td>
+                                    <td><span class="tag">{{ leave.get_leave_type_display }}</span></td>
                                     <td>{{ leave.start_date|date:"M d, Y" }} – {{ leave.end_date|date:"M d, Y" }}</td>
-                                    <td>{{ leave.days }}</td>
+                                    <td><strong>{{ leave.days }}</strong></td>
                                     <td>
-                                        {% if leave.attachment %}
-                                            <a href="{% url 'download_leave_attachment' leave.pk %}" class="attachment-link" target="_blank" rel="noopener">
-                                                {{ leave.attachment.original_name|default:"View file" }}
-                                            </a>
-                                        {% else %}
-                                            —
-                                        {% endif %}
+                                        <span class="tag">{{ leave.booked_by_label|default:"Agent Booked" }}</span>
                                     </td>
                                     <td>
                                         <span class="status-badge {% if leave.status == 'approved' %}status-badge--approved{% elif leave.status == 'rejected' %}status-badge--rejected{% endif %}">
@@ -549,20 +662,44 @@
                                         </span>
                                     </td>
                                     <td>
+                                        {% if leave.history_comments %}
+                                            <div class="shared-comments-list">
+                                                {% for text in leave.history_comments %}
+                                                    <div>{{ text }}</div>
+                                                {% endfor %}
+                                            </div>
+                                        {% else %}
+                                            —
+                                        {% endif %}
+                                    </td>
+                                    {% if not is_read_only_ops %}
+                                    <td>
                                         <form method="post" action="{% url 'ops_update_leave_comment' leave.id %}" class="inline-comment-form">
                                             {% csrf_token %}
                                             <input type="hidden" name="return_tab" value="history">
-                                            <input type="text" name="note" value="{{ leave.ops_note }}" placeholder="Add or edit Ops note..." class="note-input">
-                                            <button type="submit" class="btn-approve">Save Comment</button>
+                                            <input
+                                                type="text"
+                                                name="note"
+                                                value="{{ leave.ops_note_editable }}"
+                                                placeholder="Add or edit Ops note..."
+                                                class="note-input"
+                                                {% if not assigned_programs %}disabled{% endif %}
+                                            >
+                                            <button
+                                                type="submit"
+                                                class="btn-approve"
+                                                {% if not assigned_programs %}disabled aria-disabled="true" title="Read-only for All Programs"{% endif %}
+                                            >Save Comment</button>
                                         </form>
                                     </td>
+                                    {% endif %}
                                 </tr>
                                 {% endfor %}
                             </tbody>
                         </table>
                     </div>
                     {% else %}
-                    <p class="empty-state">No approved or rejected leaves recorded yet.</p>
+                    <p class="empty-state">No leave requests recorded yet.</p>
                     {% endif %}
                 </section>
             </div>
@@ -637,16 +774,47 @@
             });
         });
 
-        document.getElementById("opsHistorySearch")?.addEventListener("input", function (e) {
-            const term = e.target.value.toLowerCase();
-            document.querySelectorAll("#opsHistoryTable .ops-history-row").forEach(row => {
-                row.style.display = row.innerText.toLowerCase().includes(term) ? "" : "none";
+        (function () {
+          const searchInput = document.getElementById("opsHistorySearch");
+          const statusSelect = document.getElementById("opsHistoryStatusFilter");
+          const downloadBtn = document.getElementById("opsDownloadHistoryBtn");
+          const baseUrl = downloadBtn ? downloadBtn.getAttribute("href").split("?")[0] : "";
+          const rows = Array.from(document.querySelectorAll("#opsHistoryTable .ops-history-row"));
+
+          function syncExportHref() {
+            if (!downloadBtn || !baseUrl) return;
+            const params = new URLSearchParams();
+            const status = (statusSelect?.value || "all").trim().toLowerCase();
+            const term = (searchInput?.value || "").trim();
+            if (status && status !== "all") params.set("status", status);
+            if (term) params.set("q", term);
+            const qs = params.toString();
+            downloadBtn.href = qs ? `${baseUrl}?${qs}` : baseUrl;
+          }
+
+          function applyFilters() {
+            const status = (statusSelect?.value || "all").trim().toLowerCase();
+            const term = (searchInput?.value || "").trim().toLowerCase();
+
+            rows.forEach((row) => {
+              const rowStatus = (row.dataset.status || "").trim().toLowerCase();
+              const matchesStatus = status === "all" || rowStatus === status;
+              const matchesText = !term || row.innerText.toLowerCase().includes(term);
+              row.style.display = matchesStatus && matchesText ? "" : "none";
             });
-        });
+            syncExportHref();
+          }
+
+          searchInput?.addEventListener("input", applyFilters);
+          statusSelect?.addEventListener("change", applyFilters);
+
+          applyFilters();
+        })();
 
         (function () {
           const STORAGE_KEY = "leave_dashboard_active_tab:ops:{{ request.user.id|default:'anon' }}";
-          const DEFAULT_TAB = "manual-leave";
+          const IS_READ_ONLY_OPS = {{ is_read_only_ops|yesno:"true,false" }};
+          const DEFAULT_TAB = IS_READ_ONLY_OPS ? "pending-requests" : "manual-leave";
 
           const UI_TO_BACKEND = {
             "manual-leave": "manual",
@@ -671,7 +839,9 @@
             if (!raw) return null;
             const cleaned = String(raw).replace(/^#/, "").trim();
             if (validTabs.has(cleaned)) return cleaned;
-            if (BACKEND_TO_UI[cleaned]) return BACKEND_TO_UI[cleaned];
+            if (BACKEND_TO_UI[cleaned] && validTabs.has(BACKEND_TO_UI[cleaned])) {
+              return BACKEND_TO_UI[cleaned];
+            }
             return null;
           }
 
@@ -771,6 +941,123 @@
           const initialTab = readSavedTab();
           activateTab(initialTab, { updateHash: Boolean(window.location.hash), persist: true });
         })();
+    </script>
+    <script>
+      (function () {
+        const PREFIX = "leave_form_draft:ops:{{ request.user.id|default:'anon' }}:";
+        const hasErrorAlert = Boolean(document.querySelector(".alerts .alert.error, .alerts .alert.danger"));
+
+        function serializeForm(form) {
+          const data = {};
+          Array.from(form.elements).forEach((el) => {
+            if (!el.name || el.type === "file" || el.name === "csrfmiddlewaretoken" || el.name === "return_tab") return;
+            if (el.type === "checkbox" || el.type === "radio") {
+              if (!el.checked) return;
+              if (!data[el.name]) data[el.name] = [];
+              data[el.name].push(el.value);
+            } else {
+              data[el.name] = el.value;
+            }
+          });
+          return data;
+        }
+
+        function restoreForm(form, data) {
+          if (!data || typeof data !== "object") return;
+          Array.from(form.elements).forEach((el) => {
+            if (!el.name || !(el.name in data) || el.type === "file") return;
+            const val = data[el.name];
+            if (el.type === "checkbox" || el.type === "radio") {
+              const list = Array.isArray(val) ? val : [val];
+              el.checked = list.includes(el.value);
+            } else if (val !== undefined && val !== null) {
+              el.value = String(val);
+            }
+          });
+        }
+
+        document.querySelectorAll("form[data-draft-key]").forEach((form) => {
+          const key = PREFIX + form.dataset.draftKey;
+          try {
+            if (hasErrorAlert) {
+              const raw = sessionStorage.getItem(key);
+              if (raw) restoreForm(form, JSON.parse(raw));
+            } else {
+              sessionStorage.removeItem(key);
+            }
+          } catch (_) {}
+
+          form.addEventListener("submit", () => {
+            try {
+              sessionStorage.setItem(key, JSON.stringify(serializeForm(form)));
+            } catch (_) {}
+          });
+        });
+      })();
+    </script>
+    <script>
+      (function () {
+        const dropdowns = Array.from(document.querySelectorAll("[data-prog-dropdown]"));
+        if (!dropdowns.length) return;
+
+        function closeAll(exceptRoot = null) {
+          dropdowns.forEach((root) => {
+            if (root === exceptRoot) return;
+            const btn = root.querySelector(".prog-nav-dd__trigger");
+            const popover = root.querySelector(".prog-nav-dd__popover");
+            if (popover) popover.hidden = true;
+            if (btn) btn.setAttribute("aria-expanded", "false");
+          });
+        }
+
+        function positionPopover(btn, popover) {
+          const rect = btn.getBoundingClientRect();
+          const gap = 2;
+          popover.style.top = `${Math.round(rect.bottom + gap)}px`;
+          popover.style.left = "auto";
+          popover.style.right = `${Math.max(8, Math.round(window.innerWidth - rect.right))}px`;
+        }
+
+        dropdowns.forEach((root) => {
+          const btn = root.querySelector(".prog-nav-dd__trigger");
+          const popover = root.querySelector(".prog-nav-dd__popover");
+          if (!btn || !popover) return;
+
+          btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            const willOpen = popover.hidden;
+            closeAll(root);
+            if (willOpen) {
+              popover.hidden = false;
+              positionPopover(btn, popover);
+              btn.setAttribute("aria-expanded", "true");
+            } else {
+              popover.hidden = true;
+              btn.setAttribute("aria-expanded", "false");
+            }
+          });
+        });
+
+        document.addEventListener("click", (e) => {
+          if (!e.target.closest("[data-prog-dropdown]")) {
+            closeAll();
+          }
+        });
+
+        document.addEventListener("keydown", (e) => {
+          if (e.key === "Escape") closeAll();
+        });
+
+        window.addEventListener("resize", () => {
+          dropdowns.forEach((root) => {
+            const btn = root.querySelector(".prog-nav-dd__trigger");
+            const popover = root.querySelector(".prog-nav-dd__popover");
+            if (popover && !popover.hidden && btn) positionPopover(btn, popover);
+          });
+        });
+
+        window.addEventListener("scroll", () => closeAll(), true);
+      })();
     </script>
     <script>
       (function () {
