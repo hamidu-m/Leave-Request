@@ -60,13 +60,11 @@
                     onerror="this.style.display='none'; this.nextElementSibling.style.display='inline';">
             <span class="company-name" style="display:none;">UBIQUITY</span>
             <span class="role-badge">Team Leader</span>
-            
         </div>
         <div class="portal-header-title">
             <span class="portal-header-brand">DeskEscape</span>
             <span class="portal-header-subtitle">Portal</span>
         </div>
-        <div class="user-meta" style="position: relative; display: flex; align-items: center; gap: 0.75rem;">
         <div class="user-meta" style="position: relative; display: flex; align-items: center; gap: 0.75rem;">
             {% include "leave/_program_dropdown.html" with program_empty_label="All Programs" %}
             <span>{{ profile.full_name|default:request.user.get_full_name|default:request.user.username }}</span>
@@ -104,7 +102,7 @@
                         <form method="post" action="{% url 'mark_notification_read' n.pk %}" style="margin: 0; flex-shrink: 0;">
                             {% csrf_token %}
                             <input type="hidden" name="next" value="{{ request.path }}">
-                            <button type="submit" style="background: #e2e8f0; color: #0f172a; border: none; border-radius: 4px; padding: 0.2rem 0.45rem; font-size: 0.74rem; font-weight: 600; cursor: pointer;">Dismiss</button>
+                            <button type="submit" style="background: #e2e8f0; color: #0f172a; border: none; border: none; border-radius: 4px; padding: 0.2rem 0.45rem; font-size: 0.74rem; font-weight: 600; cursor: pointer;">Dismiss</button>
                         </form>
                     </div>
                     {% empty %}
@@ -222,7 +220,7 @@
 
                     <form method="post" action="{% url 'add_manual_leave' %}" class="emergency-grid" data-draft-key="tl_manual_leave">
                         {% csrf_token %}
-                        <input type="hidden" name="return_tab" value="manual">
+                        <input type="hidden" name="return_tab" value="booking">
                         <div class="field-group">
                             <label for="{{ manual_form.agent.id_for_label }}">Agent</label>
                             {{ manual_form.agent }}
@@ -698,15 +696,10 @@
           const STORAGE_KEY = "leave_dashboard_active_tab:tl:{{ request.user.id|default:'anon' }}";
           const DEFAULT_TAB = "request-leave";
 
-          const UI_TO_BACKEND = {
-            "request-leave": "booking",
-            "my-leave": "booking",
-            "pending-request": "pending",
-            "leave-history": "approved",
-            "agent-list": "agents",
-          };
           const BACKEND_TO_UI = {
             "booking": "request-leave",
+            "manual": "request-leave",
+            "my-leave": "my-leave",
             "pending": "pending-request",
             "approved": "leave-history",
             "history": "leave-history",
@@ -737,11 +730,10 @@
           }
 
           function syncFormsReturnTab(uiTab) {
-            const backendTab = UI_TO_BACKEND[uiTab] || "booking";
             document.querySelectorAll("form").forEach((form) => {
               if (form.classList.contains("logout-form")) return;
               const action = form.getAttribute("action") || "";
-              if (action.includes("logout") || action.includes("cancel_request")) return;
+              if (action.includes("logout") || action.includes("mark_all_notifications_read") || action.includes("mark_notification_read")) return;
               let input = form.querySelector('input[name="return_tab"]');
               if (!input) {
                 input = document.createElement("input");
@@ -749,7 +741,7 @@
                 input.name = "return_tab";
                 form.appendChild(input);
               }
-              input.value = backendTab;
+              input.value = uiTab;
             });
           }
 
@@ -791,9 +783,8 @@
             if (!(form instanceof HTMLFormElement)) return;
             if (form.classList.contains("logout-form")) return;
             const action = form.getAttribute("action") || "";
-            if (action.includes("cancel_request")) return;
+            if (action.includes("logout") || action.includes("mark_all_notifications_read") || action.includes("mark_notification_read")) return;
             const currentUi = readSavedTab();
-            const backendTab = UI_TO_BACKEND[currentUi] || "booking";
             let input = form.querySelector('input[name="return_tab"]');
             if (!input) {
               input = document.createElement("input");
@@ -801,8 +792,11 @@
               input.name = "return_tab";
               form.appendChild(input);
             }
-            input.value = backendTab;
-          });
+            input.value = currentUi;
+            try {
+              sessionStorage.setItem(STORAGE_KEY, currentUi);
+            } catch (_) {}
+          }, true);
 
           window.addEventListener("hashchange", () => {
             const next = normalizeTab(window.location.hash);

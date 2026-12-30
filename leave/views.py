@@ -58,6 +58,7 @@ from .leave_logic import (
     calculate_accrued_leave,
 )
 from .models import (
+    DismissedLeaveHistory,
     HRAuditLog,
     LeaveRequest,
     LeaveRequestAttachment,
@@ -95,6 +96,11 @@ STAFF_EDITABLE_ROLES = [
     *SUPPORT_STAFF_ROLES,
 ]
 DELETABLE_LEAVE_STATUSES = {"pending", "rejected", "cancelled", "approved"}
+HISTORY_CLEARABLE_STATUSES = ["pending", "ops_approved", "approved", "rejected"]
+MANUAL_ENTRY_EXCLUDE_Q = (
+    Q(ops_note__istartswith="[Manual OM Entry]")
+    | Q(ops_note__istartswith="[Manual TL Entry]")
+)
 PROTECTED_ROLE_SLUGS = {
     "agent",
     "team_leader",
@@ -103,6 +109,24 @@ PROTECTED_ROLE_SLUGS = {
     "hr",
     "hr_head",
     "admin",
+}
+
+HR_AUDIT_ACTOR_ROLES = {"hr", "hr_head"}
+HR_AUDIT_ACTOR_Q = (
+    Q(actor__profile__role__in=HR_AUDIT_ACTOR_ROLES)
+    | Q(actor__profile__role_obj__slug__in=HR_AUDIT_ACTOR_ROLES)
+)
+
+HR_HISTORY_SCOPE = getattr(DismissedLeaveHistory, "SCOPE_HR", "hr")
+HR_HISTORY_RANGE_DAYS = {
+    "last_month": 30,
+    "last_4_months": 120,
+    "last_year": 365,
+}
+OPS_HISTORY_RANGE_DAYS = {
+    "last_month": 30,
+    "last_4_months": 120,
+    "last_year": 365,
 }
 
 DUPLICATE_SUBMIT_WINDOW_SECONDS = 5
@@ -133,9 +157,37 @@ DASHBOARD_TABS = {
     "dashboard": {"home", "booking", "history"},
     "agent_dashboard": {"home", "booking", "history"},
     "hr_dashboard": {"onboarding", "assign-programs", "agent-list", "history"},
-    "ops_dashboard": {"pending", "agents", "supervised", "manual", "history"},
-    "tl_dashboard": {"pending", "approved", "agents", "booking", "supervised", "history"},
-    "scheduler_dashboard": {"pending", "approved", "history"},
+    "ops_dashboard": {
+        "pending",
+        "agents",
+        "supervised",
+        "manual",
+        "history",
+        "leave-history",
+        "rejected-leaves",
+    },
+    "tl_dashboard": {
+        "pending",
+        "approved",
+        "agents",
+        "booking",
+        "supervised",
+        "history",
+        "request-leave",
+        "my-leave",
+        "pending-request",
+        "leave-history",
+        "agent-list",
+    },
+    "scheduler_dashboard": {
+        "pending",
+        "approved",
+        "history",
+        "pending-final",
+        "confirmed-leaves",
+        "rejected-leaves",
+        "leave-history",
+    },
     "staff_dashboard": {"request", "history", "supervised"},
     "admin_dashboard": {"overview", "approvals", "users"},
     "superuser_dashboard": {"roles", "permissions", "audit"},
@@ -326,8 +378,24 @@ def _format_lockout_message(remaining_seconds: int) -> str:
     return f"Too many failed password attempts. Try again in {seconds}s."
 
 
+def _parse_iso_date(raw_val: str):
+    cleaned = (raw_val or "").strip()
+    if not cleaned:
+        return None
+    try:
+        return datetime.strptime(cleaned, "%Y-%m-%d").date()
+    except ValueError:
+        return None
+
+
 def _filter_audit_logs_queryset(request, base_qs=None):
-    qs = base_qs if base_qs is not None else HRAuditLog.objects.select_related("actor").order_by("-created_at")
+    qs = (
+        base_qs
+        if base_qs is not None
+        else HRAuditLog.objects.filter(HR_AUDIT_ACTOR_Q)
+        .select_related("actor", "actor__profile", "actor__profile__role_obj")
+        .order_by("-created_at")
+    )
 
     log_range = (request.GET.get("log_range") or "all").strip().lower()
     if log_range not in {"all", *AUDIT_RANGE_DAYS.keys()}:
@@ -355,6 +423,82 @@ def _filter_audit_logs_queryset(request, base_qs=None):
             end_raw = ""
 
     return qs, log_range, start_raw, end_raw
+
+
+def _parse_history_range(request, range_days_map) -> str:
+    raw = (
+        (request.POST.get("range") if request.method == "POST" else None)
+        or request.GET.get("range")
+        or request.GET.get("history_range")
+        or "all"
+    ).strip().lower()
+    return raw if raw in {"all", *range_days_map.keys()} else "all"
+
+
+def _filter_leave_history_queryset(request, base_qs, range_days_map):
+    range_key = _parse_history_range(request, range_days_map)
+    start_raw = (
+        (request.POST.get("start_date") if request.method == "POST" else None)
+        or request.GET.get("start_date")
+        or ""
+    ).strip()
+    end_raw = (
+        (request.POST.get("end_date") if request.method == "POST" else None)
+        or request.GET.get("end_date")
+        or ""
+    ).strip()
+
+    start_date = _parse_iso_date(start_raw)
+    end_date = _parse_iso_date(end_raw)
+
+    qs = base_qs
+    if start_date or end_date:
+        if start_date and end_date:
+            qs = qs.filter(start_date__lte=end_date, end_date__gte=start_date)
+        elif start_date:
+            qs = qs.filter(end_date__gte=start_date)
+        else:
+            qs = qs.filter(start_date__lte=end_date)
+    elif range_key in range_days_map:
+        cutoff = timezone.now() - timedelta(days=range_days_map[range_key])
+        qs = qs.filter(created_at__gte=cutoff)
+
+    return (
+        qs,
+        range_key,
+        start_date.isoformat() if start_date else "",
+        end_date.isoformat() if end_date else "",
+    )
+
+
+def _parse_hr_history_range(request) -> str:
+    return _parse_history_range(request, HR_HISTORY_RANGE_DAYS)
+
+
+def _filter_hr_leave_history_queryset(request, base_qs):
+    return _filter_leave_history_queryset(request, base_qs, HR_HISTORY_RANGE_DAYS)
+
+
+def _filter_ops_leave_history_queryset(request, base_qs):
+    return _filter_leave_history_queryset(request, base_qs, OPS_HISTORY_RANGE_DAYS)
+
+
+def _format_history_status_label(leave_req: LeaveRequest) -> str:
+    if leave_req.status == "ops_approved":
+        return "Forwarded to Scheduler"
+    return leave_req.get_status_display()
+
+
+def _build_history_csv_filename(prefix: str, range_key: str, start_date: str, end_date: str) -> str:
+    if start_date and end_date:
+        return f"{prefix}_{start_date}_to_{end_date}.csv"
+    if start_date:
+        return f"{prefix}_from_{start_date}.csv"
+    if end_date:
+        return f"{prefix}_to_{end_date}.csv"
+    if range_key and range_key != "all":
+        return f"{prefix}_{range_key}.csv"
+    return f"{prefix}.csv"
 
 
 def redirect_to_dashboard_tab(request, url_name: str, default_tab: str | None = None):
@@ -411,6 +555,28 @@ def _delete_attachment_safely(attachment):
     attachment.delete()
     if file_name:
         transaction.on_commit(lambda name=file_name, st=storage: st.delete(name))
+
+
+def _dismissed_leave_ids(user, scope: str) -> set[int]:
+    if not user or not getattr(user, "is_authenticated", False):
+        return set()
+    return set(
+        DismissedLeaveHistory.objects.filter(user=user, scope=scope).values_list(
+            "leave_request_id", flat=True
+        )
+    )
+
+
+def _dismiss_leaves_for_dashboard(user, leave_ids, scope: str) -> int:
+    ids = list({int(pk) for pk in leave_ids if pk})
+    if not ids:
+        return 0
+    rows = [
+        DismissedLeaveHistory(user=user, leave_request_id=pk, scope=scope)
+        for pk in ids
+    ]
+    DismissedLeaveHistory.objects.bulk_create(rows, ignore_conflicts=True)
+    return len(ids)
 
 
 def _save_leave_attachment(request, leave_req, uploaded_file, *, actor=None):
@@ -1277,12 +1443,15 @@ def dashboard(request):
 @role_required(*SUPPORT_STAFF_ROLES, allow_superuser=True, redirect_to_own=True)
 def staff_dashboard(request):
     profile = _get_or_create_profile(request.user)
-    my_requests = list(
-        LeaveRequest.objects.filter(user=request.user)
+    dismissed_ids = _dismissed_leave_ids(request.user, DismissedLeaveHistory.SCOPE_STAFF)
+    my_requests = [
+        req
+        for req in LeaveRequest.objects.filter(user=request.user)
         .exclude(status="cancelled")
         .select_related("ops_reviewer", "scheduler_reviewer", "attachment")
         .order_by("-created_at")
-    )
+        if req.id not in dismissed_ids
+    ]
     for req in my_requests:
         _attach_shared_comments(req)
 
@@ -1327,6 +1496,32 @@ def staff_dashboard(request):
     )
 
 
+@role_required(*SUPPORT_STAFF_ROLES, allow_superuser=True, redirect_to_own=True)
+@require_POST
+def staff_delete_leave_history(request, leave_id):
+    leave_req = get_object_or_404(LeaveRequest, id=leave_id, user=request.user)
+    _dismiss_leaves_for_dashboard(request.user, [leave_req.id], DismissedLeaveHistory.SCOPE_STAFF)
+    messages.success(request, "Cleared leave request from your dashboard history.")
+    return redirect_to_dashboard_tab(request, "staff_dashboard", "history")
+
+
+@role_required(*SUPPORT_STAFF_ROLES, allow_superuser=True, redirect_to_own=True)
+@require_POST
+def staff_clear_leave_history(request):
+    dismissed_ids = _dismissed_leave_ids(request.user, DismissedLeaveHistory.SCOPE_STAFF)
+    candidate_ids = list(
+        LeaveRequest.objects.filter(user=request.user)
+        .exclude(status="cancelled")
+        .exclude(id__in=dismissed_ids)
+        .values_list("id", flat=True)
+    )
+    cleared_count = _dismiss_leaves_for_dashboard(
+        request.user, candidate_ids, DismissedLeaveHistory.SCOPE_STAFF
+    )
+    messages.success(request, f"Cleared {cleared_count} leave history record(s) from your dashboard.")
+    return redirect_to_dashboard_tab(request, "staff_dashboard", "history")
+
+
 @login_required
 @require_POST
 def book_own_leave(request):
@@ -1336,7 +1531,7 @@ def book_own_leave(request):
 
     profile = _get_or_create_profile(request.user)
     redirect_name = "tl_dashboard" if role == "team_leader" else _role_dashboard_url_name(request.user)
-    default_tab = "booking" if redirect_name == "tl_dashboard" else "request"
+    default_tab = "my-leave" if redirect_name == "tl_dashboard" else "request"
     draft_key = "tl_self_leave" if role == "team_leader" else "staff_self_leave"
 
     form = SelfLeaveRequestForm(request.POST, request.FILES, user=request.user, profile=profile)
@@ -1468,7 +1663,7 @@ def cancel_request(request, pk):
         return HttpResponseForbidden("You do not have permission to cancel leave requests.")
 
     dashboard_name = _role_dashboard_url_name(request.user)
-    default_tab = "history" if dashboard_name in {"agent_dashboard", "dashboard"} else "history"
+    default_tab = "my-leave" if dashboard_name == "tl_dashboard" else "history"
 
     leave_req = get_object_or_404(LeaveRequest, pk=pk, user=request.user)
     if leave_req.status not in DELETABLE_LEAVE_STATUSES:
@@ -1537,6 +1732,7 @@ def ops_manager_dashboard(request):
     agent_profiles = filter_agent_profiles_for_user(request.user)
     agents_summary = [build_agent_leave_summary(p) for p in agent_profiles]
     balance_lookup = {item["user"].id: item["balances"] for item in agents_summary}
+    dismissed_ids = _dismissed_leave_ids(request.user, DismissedLeaveHistory.SCOPE_OPS)
 
     pending_qs = _order_pending_chronologically(
         LeaveRequest.objects.filter(status__in=["pending", "ops_approved"]).select_related(
@@ -1551,7 +1747,8 @@ def ops_manager_dashboard(request):
     pending_requests = [
         req
         for req in pending_qs
-        if getattr(getattr(req.user, "profile", None), "leave_supervisor_id", None) is None
+        if req.id not in dismissed_ids
+        and getattr(getattr(req.user, "profile", None), "leave_supervisor_id", None) is None
         and user_can_manage_agent(request.user, req.user)
     ]
     for req in pending_requests:
@@ -1574,11 +1771,9 @@ def ops_manager_dashboard(request):
     for req in pending_supervised:
         _attach_shared_comments(req)
 
-    history_rows = [
-        req
-        for req in LeaveRequest.objects.filter(
-            status__in=["pending", "ops_approved", "approved", "rejected"]
-        )
+    base_history_qs = (
+        LeaveRequest.objects.filter(status__in=HISTORY_CLEARABLE_STATUSES)
+        .exclude(id__in=dismissed_ids)
         .select_related(
             "user",
             "user__profile",
@@ -1588,6 +1783,13 @@ def ops_manager_dashboard(request):
             "attachment",
         )
         .order_by("-created_at", "-id")
+    )
+    filtered_history_qs, ops_history_range, ops_history_start_date, ops_history_end_date = (
+        _filter_ops_leave_history_queryset(request, base_history_qs)
+    )
+    history_rows = [
+        req
+        for req in filtered_history_qs
         if user_can_manage_agent(request.user, req.user)
     ]
     tl_user_map = _build_tl_user_map(history_rows)
@@ -1612,6 +1814,9 @@ def ops_manager_dashboard(request):
             "agents_summary": agents_summary,
             "pending_requests": pending_requests,
             "leave_history": leave_history,
+            "ops_history_range": ops_history_range,
+            "ops_history_start_date": ops_history_start_date,
+            "ops_history_end_date": ops_history_end_date,
             "total_agents": len(agents_summary),
             "pending_count": len(pending_requests),
             "awaiting_scheduler_count": awaiting_scheduler_count,
@@ -1717,6 +1922,75 @@ def ops_review_leave(request, leave_id):
 
 @role_required("ops_manager", allow_superuser=True)
 @require_POST
+def ops_delete_rejected_leave(request, leave_id):
+    if _is_read_only_ops_user(request.user):
+        return HttpResponseForbidden("Read-only mode: cannot clear records while assigned to All Programs.")
+
+    leave_req = get_object_or_404(
+        LeaveRequest.objects.select_related("user", "user__profile"),
+        id=leave_id,
+        status__in=HISTORY_CLEARABLE_STATUSES,
+    )
+    if not user_can_manage_agent(request.user, leave_req.user):
+        return HttpResponseForbidden("You are not assigned to this agent's program.")
+
+    target_username = leave_req.user.username
+    prev_status = leave_req.status
+    _dismiss_leaves_for_dashboard(request.user, [leave_req.id], DismissedLeaveHistory.SCOPE_OPS)
+
+    log_hr_action(
+        request,
+        action="dismiss_leave_history",
+        target_username=target_username,
+        target_role="leave_request",
+        details=f"Ops Manager cleared {prev_status} leave #{leave_id} from Ops dashboard view.",
+    )
+    messages.success(request, f"Cleared {prev_status} leave request for {target_username} from your dashboard.")
+    return redirect_to_dashboard_tab(request, "ops_dashboard", "history")
+
+
+@role_required("ops_manager", allow_superuser=True)
+@require_POST
+def ops_clear_rejected_history(request):
+    if _is_read_only_ops_user(request.user):
+        return HttpResponseForbidden("Read-only mode: cannot clear records while assigned to All Programs.")
+
+    dismissed_ids = _dismissed_leave_ids(request.user, DismissedLeaveHistory.SCOPE_OPS)
+    base_qs = (
+        LeaveRequest.objects.filter(status__in=HISTORY_CLEARABLE_STATUSES)
+        .exclude(id__in=dismissed_ids)
+        .select_related("user", "user__profile")
+    )
+    filtered_qs, ops_history_range, ops_history_start_date, ops_history_end_date = (
+        _filter_ops_leave_history_queryset(request, base_qs)
+    )
+    candidate_ids = [
+        req.id
+        for req in filtered_qs
+        if user_can_manage_agent(request.user, req.user)
+    ]
+    cleared_count = _dismiss_leaves_for_dashboard(request.user, candidate_ids, DismissedLeaveHistory.SCOPE_OPS)
+
+    log_hr_action(
+        request,
+        action="clear_leave_history",
+        target_username="",
+        target_role="ops_manager",
+        details=(
+            f"Ops Manager cleared {cleared_count} leave history record(s) from Ops dashboard view "
+            f"(range={ops_history_range}, start={ops_history_start_date or '-'}, "
+            f"end={ops_history_end_date or '-'}, database records kept)."
+        ),
+    )
+    messages.success(
+        request,
+        f"Cleared {cleared_count} leave history record(s) from your dashboard. Database records were kept.",
+    )
+    return redirect_to_dashboard_tab(request, "ops_dashboard", "history")
+
+
+@role_required("ops_manager", allow_superuser=True)
+@require_POST
 def ops_update_leave_comment(request, leave_id):
     leave_req = get_object_or_404(
         LeaveRequest.objects.select_related("user", "user__profile"),
@@ -1777,13 +2051,19 @@ def export_ops_leave_history_csv(request):
     status_filter = (request.GET.get("status") or "all").strip().lower()
     search_query = (request.GET.get("q") or "").strip().lower()
     assigned_programs = get_assigned_programs(request.user)
+    dismissed_ids = _dismissed_leave_ids(request.user, DismissedLeaveHistory.SCOPE_OPS)
 
     allowed_statuses = ["pending", "ops_approved", "approved", "rejected"]
-    qs = list(
+    base_qs = (
         LeaveRequest.objects.filter(status__in=allowed_statuses)
+        .exclude(id__in=dismissed_ids)
         .select_related("user", "user__profile", "ops_reviewer", "ops_reviewer__profile", "scheduler_reviewer")
         .order_by("-created_at", "-id")
     )
+    filtered_qs, ops_history_range, ops_history_start_date, ops_history_end_date = (
+        _filter_ops_leave_history_queryset(request, base_qs)
+    )
+    qs = list(filtered_qs)
     if status_filter in allowed_statuses:
         qs = [r for r in qs if r.status == status_filter]
     if assigned_programs is not None:
@@ -1795,8 +2075,14 @@ def export_ops_leave_history_csv(request):
 
     tl_user_map = _build_tl_user_map(qs)
 
+    filename = _build_history_csv_filename(
+        "ops_leave_history",
+        ops_history_range,
+        ops_history_start_date,
+        ops_history_end_date,
+    )
     response = HttpResponse(content_type="text/csv")
-    response["Content-Disposition"] = 'attachment; filename="ops_leave_history.csv"'
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
     writer = csv.writer(response)
     writer.writerow([
         "agent",
@@ -1823,6 +2109,7 @@ def export_ops_leave_history_csv(request):
         program = profile.program if profile and profile.program else ""
         prepared = _prepare_history_row(leave, tl_user_map=tl_user_map)
         comments = " | ".join(prepared.history_comments)
+        status_label = _format_history_status_label(leave)
 
         if search_query:
             haystack = " ".join([
@@ -1831,6 +2118,7 @@ def export_ops_leave_history_csv(request):
                 program,
                 leave.get_leave_type_display(),
                 prepared.booked_by_label,
+                status_label,
                 leave.get_status_display(),
                 comments,
             ]).lower()
@@ -1846,7 +2134,7 @@ def export_ops_leave_history_csv(request):
             leave.end_date.isoformat(),
             leave.days,
             prepared.booked_by_label,
-            leave.get_status_display(),
+            status_label,
             leave.ops_reviewer.username if leave.ops_reviewer else "",
             leave.scheduler_reviewer.username if leave.scheduler_reviewer else "",
             comments,
@@ -1858,22 +2146,41 @@ def export_ops_leave_history_csv(request):
 @role_required("scheduler")
 def scheduler_dashboard(request):
     assigned = get_assigned_programs(request.user)
+    dismissed_ids = _dismissed_leave_ids(request.user, DismissedLeaveHistory.SCOPE_SCHEDULER)
+
     pending_qs = _order_pending_chronologically(
-        LeaveRequest.objects.filter(status="ops_approved").select_related("user", "ops_reviewer", "scheduler_reviewer", "attachment")
+        LeaveRequest.objects.filter(status="ops_approved")
+        .exclude(MANUAL_ENTRY_EXCLUDE_Q)
+        .select_related("user", "ops_reviewer", "scheduler_reviewer", "attachment")
     )
-    approved_qs = LeaveRequest.objects.filter(status="approved").select_related("user", "ops_reviewer", "scheduler_reviewer", "attachment").order_by("-start_date")
-    rejected_qs = LeaveRequest.objects.filter(status="rejected").select_related("user", "ops_reviewer", "scheduler_reviewer", "attachment").order_by("-start_date")
-    leave_history_qs = LeaveRequest.objects.filter(status__in=["approved", "rejected"]).select_related("user", "ops_reviewer", "scheduler_reviewer", "attachment").order_by("-start_date", "-id")
+    approved_qs = (
+        LeaveRequest.objects.filter(status="approved")
+        .exclude(MANUAL_ENTRY_EXCLUDE_Q)
+        .select_related("user", "ops_reviewer", "scheduler_reviewer", "attachment")
+        .order_by("-start_date")
+    )
+    rejected_qs = (
+        LeaveRequest.objects.filter(status="rejected")
+        .exclude(MANUAL_ENTRY_EXCLUDE_Q)
+        .select_related("user", "ops_reviewer", "scheduler_reviewer", "attachment")
+        .order_by("-start_date")
+    )
+    leave_history_qs = (
+        LeaveRequest.objects.filter(status__in=["approved", "rejected"])
+        .exclude(MANUAL_ENTRY_EXCLUDE_Q)
+        .select_related("user", "ops_reviewer", "scheduler_reviewer", "attachment")
+        .order_by("-start_date", "-id")
+    )
     if assigned is not None:
         pending_qs = pending_qs.filter(_program_q(assigned))
         approved_qs = approved_qs.filter(_program_q(assigned))
         rejected_qs = rejected_qs.filter(_program_q(assigned))
         leave_history_qs = leave_history_qs.filter(_program_q(assigned))
 
-    pending_final = [_attach_shared_comments(r) for r in pending_qs]
-    approved_leaves = [_attach_shared_comments(r) for r in approved_qs]
-    rejected_leaves = [_attach_shared_comments(r) for r in rejected_qs]
-    leave_history = [_attach_shared_comments(r) for r in leave_history_qs]
+    pending_final = [_attach_shared_comments(r) for r in pending_qs if r.id not in dismissed_ids]
+    approved_leaves = [_attach_shared_comments(r) for r in approved_qs if r.id not in dismissed_ids]
+    rejected_leaves = [_attach_shared_comments(r) for r in rejected_qs if r.id not in dismissed_ids]
+    leave_history = [_attach_shared_comments(r) for r in leave_history_qs if r.id not in dismissed_ids]
 
     notifications = list(Notification.objects.filter(recipient=request.user, is_read=False)[:15])
     return render(
@@ -1938,6 +2245,54 @@ def scheduler_review_leave(request, leave_id):
         (messages.success if approved else messages.warning)(request, "Final approval complete. Agent leave balance updated." if approved else "Leave request rejected by Scheduler.")
     leave_req.save()
     return redirect_to_dashboard_tab(request, "scheduler_dashboard", "pending")
+
+
+@role_required("scheduler", allow_superuser=True)
+@require_POST
+def scheduler_delete_rejected_leave(request, leave_id):
+    leave_req = get_object_or_404(
+        LeaveRequest.objects.select_related("user", "user__profile"),
+        id=leave_id,
+        status__in=HISTORY_CLEARABLE_STATUSES,
+    )
+    if not user_can_manage_agent(request.user, leave_req.user):
+        return HttpResponseForbidden("You are not assigned to this agent's program.")
+
+    target_username = leave_req.user.username
+    prev_status = leave_req.status
+    _dismiss_leaves_for_dashboard(request.user, [leave_req.id], DismissedLeaveHistory.SCOPE_SCHEDULER)
+
+    log_hr_action(
+        request,
+        action="dismiss_leave_history",
+        target_username=target_username,
+        target_role="leave_request",
+        details=f"Scheduler cleared {prev_status} leave #{leave_id} from Scheduler dashboard view.",
+    )
+    messages.success(request, f"Cleared {prev_status} leave request for {target_username} from your dashboard.")
+    return redirect_to_dashboard_tab(request, "scheduler_dashboard", "history")
+
+
+@role_required("scheduler", allow_superuser=True)
+@require_POST
+def scheduler_clear_rejected_history(request):
+    assigned = get_assigned_programs(request.user)
+    dismissed_ids = _dismissed_leave_ids(request.user, DismissedLeaveHistory.SCOPE_SCHEDULER)
+    qs = LeaveRequest.objects.filter(status__in=["approved", "rejected"]).exclude(MANUAL_ENTRY_EXCLUDE_Q)
+    if assigned is not None:
+        qs = qs.filter(_program_q(assigned))
+    candidate_ids = [pk for pk in qs.values_list("id", flat=True) if pk not in dismissed_ids]
+    cleared_count = _dismiss_leaves_for_dashboard(request.user, candidate_ids, DismissedLeaveHistory.SCOPE_SCHEDULER)
+
+    log_hr_action(
+        request,
+        action="clear_leave_history",
+        target_username="",
+        target_role="scheduler",
+        details=f"Scheduler cleared {cleared_count} leave history record(s) from Scheduler dashboard view.",
+    )
+    messages.success(request, f"Cleared {cleared_count} leave history record(s) from your dashboard.")
+    return redirect_to_dashboard_tab(request, "scheduler_dashboard", "history")
 
 
 @role_required("scheduler", allow_superuser=True)
@@ -2315,8 +2670,10 @@ def hr_dashboard(request):
         supervisor_choices = list(User.objects.filter(is_active=True).order_by("username"))
         eligible_supervisor_users = User.objects.none()
 
-    leave_history_rows = list(
+    dismissed_hr_ids = _dismissed_leave_ids(request.user, HR_HISTORY_SCOPE)
+    base_history_qs = (
         LeaveRequest.objects.filter(status__in=["pending", "ops_approved", "approved", "rejected"])
+        .exclude(id__in=dismissed_hr_ids)
         .select_related(
             "user",
             "user__profile",
@@ -2327,6 +2684,10 @@ def hr_dashboard(request):
         )
         .order_by("-created_at", "-id")
     )
+    filtered_history_qs, history_range, history_start_date, history_end_date = (
+        _filter_hr_leave_history_queryset(request, base_history_qs)
+    )
+    leave_history_rows = list(filtered_history_qs)
     tl_user_map = _build_tl_user_map(leave_history_rows)
     leave_history = [
         _prepare_history_row(_attach_shared_comments(r), tl_user_map=tl_user_map)
@@ -2350,6 +2711,9 @@ def hr_dashboard(request):
             "available_sites": available_sites,
             "managers_and_leads": managers_and_leads,
             "leave_history": leave_history,
+            "history_range": history_range,
+            "history_start_date": history_start_date,
+            "history_end_date": history_end_date,
             "can_manage_hr_accounts": can_manage_hr,
             "staff_form": ManualStaffCreateForm(),
             "profile": _get_or_create_profile(request.user),
@@ -2362,6 +2726,37 @@ def hr_dashboard(request):
             "eligible_supervisor_users": eligible_supervisor_users,
         },
     )
+
+
+@role_required("hr", "hr_head")
+@require_POST
+def hr_clear_leave_history(request):
+    dismissed_hr_ids = _dismissed_leave_ids(request.user, HR_HISTORY_SCOPE)
+    base_qs = LeaveRequest.objects.filter(
+        status__in=["pending", "ops_approved", "approved", "rejected"]
+    ).exclude(id__in=dismissed_hr_ids)
+    filtered_qs, history_range, history_start_date, history_end_date = (
+        _filter_hr_leave_history_queryset(request, base_qs)
+    )
+    candidate_ids = list(filtered_qs.values_list("id", flat=True))
+    cleared_count = _dismiss_leaves_for_dashboard(request.user, candidate_ids, HR_HISTORY_SCOPE)
+
+    log_hr_action(
+        request,
+        action="clear_leave_history",
+        target_username="",
+        target_role="hr",
+        details=(
+            f"HR cleared {cleared_count} leave history record(s) from HR dashboard view "
+            f"(range={history_range}, start={history_start_date or '-'}, "
+            f"end={history_end_date or '-'}, database records kept)."
+        ),
+    )
+    messages.success(
+        request,
+        f"Cleared {cleared_count} leave history record(s) from your dashboard. Database records were kept.",
+    )
+    return redirect_to_dashboard_tab(request, "hr_dashboard", "history")
 
 
 @role_required("hr_head")
@@ -2916,11 +3311,28 @@ HR_EMAIL_ROLES = ("hr", "hr_head")
 _EMAIL_SLOTS = threading.Semaphore(3)
 
 
+def _is_hr_audit_actor(user) -> bool:
+    if not user or not getattr(user, "is_authenticated", False):
+        return False
+    role = (get_user_role(user) or "").strip().lower()
+    return role in HR_AUDIT_ACTOR_ROLES
+
+
 def log_hr_action(request, action, target_username="", target_role="", details=""):
-    profile = getattr(request.user, "profile", None)
-    actor_name = (profile.full_name if profile and profile.full_name else "") or request.user.get_full_name() or request.user.username
-    actor_label = f"{actor_name} (@{request.user.username})" if actor_name != request.user.username else f"@{request.user.username}"
-    HRAuditLog.objects.create(actor=request.user if request.user.is_authenticated else None, actor_display=actor_label, action=action, target_username=target_username, target_role=target_role, details=details)
+    actor = getattr(request, "user", None)
+    if not _is_hr_audit_actor(actor):
+        return
+    profile = getattr(actor, "profile", None)
+    actor_name = (profile.full_name if profile and profile.full_name else "") or actor.get_full_name() or actor.username
+    actor_label = f"{actor_name} (@{actor.username})" if actor_name != actor.username else f"@{actor.username}"
+    HRAuditLog.objects.create(
+        actor=actor,
+        actor_display=actor_label,
+        action=action,
+        target_username=target_username,
+        target_role=target_role,
+        details=details,
+    )
 
 
 def _user_display_name(user) -> str:
@@ -3161,9 +3573,7 @@ def notify_ops_forwarded_emails(request, leave_req: LeaveRequest):
     )
     recipients = (
         _role_users_for_agent("scheduler", requester)
-        + _role_users_for_agent("ops_manager", requester)
         + _role_users_for_agent("team_leader", requester)
-        + _hr_users_for_agent(requester)
     )
     _send_per_recipient_template_emails(
         "ops_forwarded_to_scheduler",
@@ -3298,10 +3708,12 @@ def hr_remove_staff_program(request, profile_id):
 def export_hr_leave_history_csv(request):
     status_filter = (request.GET.get("status") or "all").strip().lower()
     search_query = (request.GET.get("q") or "").strip().lower()
+    dismissed_hr_ids = _dismissed_leave_ids(request.user, HR_HISTORY_SCOPE)
 
     allowed_statuses = ["pending", "ops_approved", "approved", "rejected"]
-    qs = list(
+    base_qs = (
         LeaveRequest.objects.filter(status__in=allowed_statuses)
+        .exclude(id__in=dismissed_hr_ids)
         .select_related(
             "user",
             "user__profile",
@@ -3311,13 +3723,23 @@ def export_hr_leave_history_csv(request):
         )
         .order_by("-created_at", "-id")
     )
+    filtered_qs, history_range, history_start_date, history_end_date = (
+        _filter_hr_leave_history_queryset(request, base_qs)
+    )
+    qs = list(filtered_qs)
     if status_filter in allowed_statuses:
         qs = [r for r in qs if r.status == status_filter]
 
     tl_user_map = _build_tl_user_map(qs)
 
+    filename = _build_history_csv_filename(
+        "hr_leave_history",
+        history_range,
+        history_start_date,
+        history_end_date,
+    )
     response = HttpResponse(content_type="text/csv")
-    response["Content-Disposition"] = 'attachment; filename="hr_leave_history.csv"'
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
     writer = csv.writer(response)
     writer.writerow([
         "agent_id",
@@ -3345,6 +3767,7 @@ def export_hr_leave_history_csv(request):
         program = profile.program if profile and profile.program else ""
         prepared = _prepare_history_row(leave, tl_user_map=tl_user_map)
         comments = " | ".join(prepared.history_comments)
+        status_label = _format_history_status_label(leave)
 
         if search_query:
             haystack = " ".join([
@@ -3354,6 +3777,7 @@ def export_hr_leave_history_csv(request):
                 program,
                 leave.get_leave_type_display(),
                 prepared.booked_by_label,
+                status_label,
                 leave.get_status_display(),
                 comments,
             ]).lower()
@@ -3370,7 +3794,7 @@ def export_hr_leave_history_csv(request):
             leave.end_date.isoformat(),
             leave.days,
             prepared.booked_by_label,
-            leave.get_status_display(),
+            status_label,
             leave.ops_reviewer.username if leave.ops_reviewer else "",
             leave.scheduler_reviewer.username if leave.scheduler_reviewer else "",
             comments,

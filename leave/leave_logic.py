@@ -79,13 +79,12 @@ def apply_annual_balance_cap(profile, gross_annual_days: float) -> float:
 
 
 def annual_entitlement_for_profile(profile, current_date_str=None):
-    if profile and not is_agent_profile(profile):
-        role_obj, _ = _role_obj_and_slug(profile)
-        base = getattr(role_obj, "annual_cap_days", STAFF_ANNUAL_ENTITLEMENT)
-        return apply_annual_balance_cap(profile, base if base is not None else STAFF_ANNUAL_ENTITLEMENT)
     if not profile or not getattr(profile, "hire_date", None):
         return 0.0
-    accrued, _ = calculate_accrued_leave(profile.hire_date.strftime(DATE_FORMAT), current_date_str=current_date_str)
+    accrued, _ = calculate_accrued_leave(
+        profile.hire_date.strftime(DATE_FORMAT),
+        current_date_str=current_date_str,
+    )
     return apply_annual_balance_cap(profile, accrued)
 
 
@@ -121,14 +120,32 @@ def count_calendar_days(start, end):
 
 def balances_for(profile, requests_qs):
     counted = requests_qs.filter(status__in=["pending", "ops_approved", "approved"])
-    accrued = annual_entitlement_for_profile(profile)
-    cycle_start = current_cycle_start(profile.hire_date)
-    annual_used = sum(r.days for r in counted.filter(leave_type="annual", start_date__gte=cycle_start))
+    hire_date = getattr(profile, "hire_date", None)
+    if not hire_date:
+        accrued = 0.0
+        annual_used = 0
+        available_annual = 0.0
+    else:
+        accrued = annual_entitlement_for_profile(profile)
+        cycle_start = current_cycle_start(hire_date)
+        annual_qs = counted.filter(leave_type="annual")
+        annual_used = sum(r.days for r in annual_qs.filter(start_date__gte=cycle_start))
+
+        prior_used = sum(r.days for r in annual_qs.filter(start_date__lt=cycle_start))
+        prior_cycles = max(0, (cycle_start.year - hire_date.year))
+        cap = annual_cap_for_profile(profile)
+        prior_gross = min(prior_cycles * AGENT_ANNUAL_CAP_DAYS, cap)
+        carried_over = max(round(prior_gross - prior_used, 2), 0.0)
+
+        available_annual = apply_annual_balance_cap(
+            profile,
+            round(accrued + carried_over - annual_used, 2),
+        )
 
     result = {
         "annual": {
             "label": LEAVE_LABELS["annual"],
-            "available": max(apply_annual_balance_cap(profile, accrued - annual_used), 0),
+            "available": available_annual,
             "used": annual_used,
         }
     }

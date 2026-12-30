@@ -316,6 +316,39 @@ class LeaveRequest(models.Model):
         return f"{self.user.username}: {self.get_leave_type_display()} {self.start_date} to {self.end_date}"
 
 
+class DismissedLeaveHistory(models.Model):
+    SCOPE_OPS = "ops"
+    SCOPE_SCHEDULER = "scheduler"
+    SCOPE_STAFF = "staff"
+    SCOPE_HR = "hr"
+    SCOPE_CHOICES = [
+        (SCOPE_OPS, "Operations Dashboard"),
+        (SCOPE_SCHEDULER, "Scheduler Dashboard"),
+        (SCOPE_STAFF, "Staff Dashboard"),
+        (SCOPE_HR, "HR Dashboard"),
+    ]
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="dismissed_leave_history",
+    )
+    leave_request = models.ForeignKey(
+        LeaveRequest,
+        on_delete=models.CASCADE,
+        related_name="dismissals",
+    )
+    scope = models.CharField(max_length=20, choices=SCOPE_CHOICES)
+    dismissed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = ("user", "leave_request", "scope")
+        ordering = ["-dismissed_at"]
+
+    def __str__(self) -> str:
+        return f"Dismissed({self.scope}) user={self.user_id} leave={self.leave_request_id}"
+
+
 class LeaveRequestAttachment(models.Model):
     leave_request = models.OneToOneField(
         LeaveRequest,
@@ -384,6 +417,8 @@ class HRAuditLog(models.Model):
         ("manage_supervisors", "Updated Leave Supervisors"),
         ("manage_user_status", "Updated User Status"),
         ("update_leave_comment", "Updated Leave Comment"),
+        ("dismiss_leave_history", "Dismissed Leave History Record"),
+        ("clear_leave_history", "Cleared Leave History View"),
         ("create_role", "Created Role"),
         ("delete_role", "Deleted Role"),
         ("update_role_permissions", "Updated Role Permissions"),

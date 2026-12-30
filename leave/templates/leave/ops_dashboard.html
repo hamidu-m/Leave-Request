@@ -87,13 +87,11 @@
                     onerror="this.style.display='none'; this.nextElementSibling.style.display='inline';">
             <span class="company-name" style="display:none;">UBIQUITY</span>
             <span class="role-badge">{% if is_read_only_ops %}Operations (Read-Only){% else %}Operations Manager{% endif %}</span>
-            
         </div>
         <div class="portal-header-title">
             <span class="portal-header-brand">DeskEscape</span>
             <span class="portal-header-subtitle">Portal</span>
         </div>
-        <div class="user-meta" style="position: relative; display: flex; align-items: center; gap: 0.75rem;">
         <div class="user-meta" style="position: relative; display: flex; align-items: center; gap: 0.75rem;">
             {% include "leave/_program_dropdown.html" with program_empty_label="All Programs" %}
             <span>{{ profile.full_name|default:request.user.get_full_name|default:request.user.username }}</span>
@@ -367,7 +365,15 @@
                                         {% elif is_read_only_ops %}
                                             <span class="muted">Read-only</span>
                                         {% else %}
-                                            <form method="post" action="{% url 'ops_review_leave' req.id %}" class="decision-form">
+                                            <form
+                                                method="post"
+                                                action="{% url 'ops_review_leave' req.id %}"
+                                                class="decision-form"
+                                                data-confirm-stage="Stage 1 Ops Review"
+                                                data-confirm-employee="{{ req.user.get_full_name|default:req.user.username }}"
+                                                data-confirm-leave-type="{{ req.get_leave_type_display }}"
+                                                data-confirm-dates="{{ req.start_date|date:'M d, Y' }} – {{ req.end_date|date:'M d, Y' }} ({{ req.days }}d)"
+                                            >
                                                 {% csrf_token %}
                                                 <input type="hidden" name="return_tab" value="pending">
                                                 <input
@@ -383,6 +389,8 @@
                                                     name="action"
                                                     value="approve"
                                                     class="btn-approve"
+                                                    data-confirm-action="approve"
+                                                    data-confirm-label="Approve & Forward to Scheduler"
                                                     {% if not assigned_programs %}disabled aria-disabled="true" title="Read-only for All Programs"{% endif %}
                                                 >Approve &rarr; Scheduler</button>
                                                 <button
@@ -390,6 +398,8 @@
                                                     name="action"
                                                     value="reject"
                                                     class="btn-reject"
+                                                    data-confirm-action="reject"
+                                                    data-confirm-label="Reject Request"
                                                     {% if not assigned_programs %}disabled aria-disabled="true" title="Read-only for All Programs"{% endif %}
                                                 >Reject</button>
                                             </form>
@@ -470,12 +480,20 @@
                                         {% if is_read_only_ops %}
                                             <span class="muted">Read-only</span>
                                         {% else %}
-                                            <form method="post" action="{% url 'supervisor_review_leave' req.id %}" class="decision-form">
+                                            <form
+                                                method="post"
+                                                action="{% url 'supervisor_review_leave' req.id %}"
+                                                class="decision-form"
+                                                data-confirm-stage="Supervised Approval"
+                                                data-confirm-employee="{{ req.user.get_full_name|default:req.user.username }}"
+                                                data-confirm-leave-type="{{ req.get_leave_type_display }}"
+                                                data-confirm-dates="{{ req.start_date|date:'M d, Y' }} – {{ req.end_date|date:'M d, Y' }} ({{ req.days }}d)"
+                                            >
                                                 {% csrf_token %}
                                                 <input type="hidden" name="return_tab" value="supervised">
                                                 <input type="text" name="note" value="{{ req.ops_note }}" placeholder="Review note..." class="note-input">
-                                                <button type="submit" name="action" value="approve" class="btn-approve">Approve</button>
-                                                <button type="submit" name="action" value="reject" class="btn-reject">Reject</button>
+                                                <button type="submit" name="action" value="approve" class="btn-approve" data-confirm-action="approve" data-confirm-label="Approve Request">Approve</button>
+                                                <button type="submit" name="action" value="reject" class="btn-reject" data-confirm-action="reject" data-confirm-label="Reject Request">Reject</button>
                                             </form>
                                         {% endif %}
                                     </td>
@@ -609,7 +627,7 @@
                         <div>
                             <h2>Leave History</h2>
                             <span class="subtext">
-                                All leave stages: pending, forwarded to scheduler, approved, and rejected.
+                                All leave stages: pending, forwarded to scheduler, approved, and rejected. Cleared rows are hidden from this dashboard while database records are kept.
                             </span>
                         </div>
                         <div style="display: flex; gap: 0.45rem; flex-wrap: wrap; align-items: center;">
@@ -620,10 +638,87 @@
                                 <option value="approved">Approved</option>
                                 <option value="rejected">Rejected</option>
                             </select>
+                            <select id="opsHistoryRangeFilter" class="search-input" aria-label="Filter by time range" style="min-width: 165px;">
+                                <option value="all" {% if ops_history_range == "all" %}selected{% endif %}>All time</option>
+                                <option value="last_month" {% if ops_history_range == "last_month" %}selected{% endif %}>Last month (30d)</option>
+                                <option value="last_4_months" {% if ops_history_range == "last_4_months" %}selected{% endif %}>Last 4 months (120d)</option>
+                                <option value="last_year" {% if ops_history_range == "last_year" %}selected{% endif %}>Last year (365d)</option>
+                            </select>
                             <input type="search" id="opsHistorySearch" placeholder="Filter by agent, program..." class="search-input">
-                            <a id="opsDownloadHistoryBtn" href="{% url 'export_ops_leave_history_csv' %}" class="tag" style="text-decoration: none;">
-                                &#11015; Download Leave History (CSV)
-                            </a>
+
+                            <div class="ops-download-picker-wrap" style="position: relative; display: inline-flex; align-items: center;">
+                                <button
+                                    type="button"
+                                    id="opsDownloadPickerToggle"
+                                    class="tag"
+                                    style="text-decoration: none; cursor: pointer; border: 1px solid #cbd5e1;"
+                                    aria-expanded="false"
+                                    aria-controls="opsDownloadPickerPopover"
+                                >
+                                    &#11015; Download Leave History (CSV)
+                                </button>
+
+                                <div
+                                    id="opsDownloadPickerPopover"
+                                    hidden
+                                    style="position: absolute; right: 0; top: calc(100% + 6px); width: 300px; padding: 0.9rem; background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16); z-index: 1200; text-align: left;"
+                                >
+                                    <form
+                                        id="opsDownloadHistoryForm"
+                                        method="get"
+                                        action="{% url 'export_ops_leave_history_csv' %}"
+                                        style="display: flex; flex-direction: column; gap: 0.65rem;"
+                                    >
+                                        <input type="hidden" name="status" id="opsDownloadStatusInput" value="all">
+                                        <input type="hidden" name="q" id="opsDownloadQueryInput" value="">
+                                        <input type="hidden" name="range" id="opsDownloadRangeInput" value="{{ ops_history_range|default:'all' }}">
+
+                                        <div class="field-group">
+                                            <label for="opsDownloadStartDate">From Date</label>
+                                            <input
+                                                type="date"
+                                                id="opsDownloadStartDate"
+                                                name="start_date"
+                                                value="{{ ops_history_start_date|default:'' }}"
+                                                class="note-input"
+                                            >
+                                        </div>
+                                        <div class="field-group">
+                                            <label for="opsDownloadEndDate">To Date</label>
+                                            <input
+                                                type="date"
+                                                id="opsDownloadEndDate"
+                                                name="end_date"
+                                                value="{{ ops_history_end_date|default:'' }}"
+                                                class="note-input"
+                                            >
+                                        </div>
+                                        <div style="display: flex; justify-content: flex-end; gap: 0.45rem;">
+                                            <button type="button" id="opsDownloadClearDatesBtn" class="modal-btn-outline">Clear Dates</button>
+                                            <button type="submit" class="modal-btn-primary">Download CSV</button>
+                                        </div>
+                                    </form>
+                                </div>
+                            </div>
+
+                            {% if not is_read_only_ops and assigned_programs and leave_history %}
+                            <form
+                                id="opsClearHistoryForm"
+                                method="post"
+                                action="{% url 'ops_clear_rejected_history' %}"
+                                style="display: inline; margin: 0;"
+                                data-confirm="Clear all visible leave history records in your assigned programs from this dashboard? Database records are kept."
+                                data-confirm-title="Clear dashboard leave history"
+                                data-confirm-danger="1"
+                            >
+                                {% csrf_token %}
+                                <input type="hidden" name="return_tab" value="leave-history">
+                                <input type="hidden" id="opsClearHistoryRange" name="range" value="{{ ops_history_range|default:'all' }}">
+                                <input type="hidden" id="opsClearHistoryStartDate" name="start_date" value="{{ ops_history_start_date|default:'' }}">
+                                <input type="hidden" id="opsClearHistoryEndDate" name="end_date" value="{{ ops_history_end_date|default:'' }}">
+                                <button type="submit" class="btn-reject" data-confirm-ok="Clear History">Clear History</button>
+                            </form>
+                            {% endif %}
                         </div>
                     </div>
 
@@ -642,6 +737,7 @@
                                     <th>Comments</th>
                                     {% if not is_read_only_ops %}
                                     <th>Ops Note</th>
+                                    <th>Action</th>
                                     {% endif %}
                                 </tr>
                             </thead>
@@ -676,7 +772,7 @@
                                     <td>
                                         <form method="post" action="{% url 'ops_update_leave_comment' leave.id %}" class="inline-comment-form">
                                             {% csrf_token %}
-                                            <input type="hidden" name="return_tab" value="history">
+                                            <input type="hidden" name="return_tab" value="leave-history">
                                             <input
                                                 type="text"
                                                 name="note"
@@ -691,6 +787,24 @@
                                                 {% if not assigned_programs %}disabled aria-disabled="true" title="Read-only for All Programs"{% endif %}
                                             >Save Comment</button>
                                         </form>
+                                    </td>
+                                    <td>
+                                        {% if assigned_programs %}
+                                        <form
+                                            method="post"
+                                            action="{% url 'ops_delete_rejected_leave' leave.id %}"
+                                            style="display: inline; margin: 0;"
+                                            data-confirm="Clear this {{ leave.get_status_display|escapejs }} leave request for {{ leave.user.get_full_name|default:leave.user.username|escapejs }} from your dashboard? Database records are kept."
+                                            data-confirm-title="Clear leave from dashboard"
+                                            data-confirm-danger="1"
+                                        >
+                                            {% csrf_token %}
+                                            <input type="hidden" name="return_tab" value="leave-history">
+                                            <button type="submit" class="btn-reject" data-confirm-ok="Delete">Delete</button>
+                                        </form>
+                                        {% else %}
+                                        —
+                                        {% endif %}
                                     </td>
                                     {% endif %}
                                 </tr>
@@ -777,19 +891,43 @@
         (function () {
           const searchInput = document.getElementById("opsHistorySearch");
           const statusSelect = document.getElementById("opsHistoryStatusFilter");
-          const downloadBtn = document.getElementById("opsDownloadHistoryBtn");
-          const baseUrl = downloadBtn ? downloadBtn.getAttribute("href").split("?")[0] : "";
-          const rows = Array.from(document.querySelectorAll("#opsHistoryTable .ops-history-row"));
+          const rangeSelect = document.getElementById("opsHistoryRangeFilter");
+          const clearRangeInput = document.getElementById("opsClearHistoryRange");
+          const clearStartInput = document.getElementById("opsClearHistoryStartDate");
+          const clearEndInput = document.getElementById("opsClearHistoryEndDate");
 
-          function syncExportHref() {
-            if (!downloadBtn || !baseUrl) return;
-            const params = new URLSearchParams();
-            const status = (statusSelect?.value || "all").trim().toLowerCase();
-            const term = (searchInput?.value || "").trim();
-            if (status && status !== "all") params.set("status", status);
-            if (term) params.set("q", term);
-            const qs = params.toString();
-            downloadBtn.href = qs ? `${baseUrl}?${qs}` : baseUrl;
+          const pickerWrap = document.querySelector(".ops-download-picker-wrap");
+          const pickerToggle = document.getElementById("opsDownloadPickerToggle");
+          const pickerPopover = document.getElementById("opsDownloadPickerPopover");
+          const downloadForm = document.getElementById("opsDownloadHistoryForm");
+          const downloadStatusInput = document.getElementById("opsDownloadStatusInput");
+          const downloadQueryInput = document.getElementById("opsDownloadQueryInput");
+          const downloadRangeInput = document.getElementById("opsDownloadRangeInput");
+          const startDateInput = document.getElementById("opsDownloadStartDate");
+          const endDateInput = document.getElementById("opsDownloadEndDate");
+          const clearDatesBtn = document.getElementById("opsDownloadClearDatesBtn");
+
+          const rows = Array.from(document.querySelectorAll("#opsHistoryTable .ops-history-row"));
+          let isInitialRangeSync = true;
+
+          function setPickerOpen(open) {
+            if (!pickerPopover || !pickerToggle) return;
+            pickerPopover.hidden = !open;
+            pickerToggle.setAttribute("aria-expanded", open ? "true" : "false");
+          }
+
+          function syncExportAndClearControls() {
+            const rangeVal = (rangeSelect?.value || "all").trim().toLowerCase();
+            const startVal = (startDateInput?.value || "").trim();
+            const endVal = (endDateInput?.value || "").trim();
+
+            if (clearRangeInput) clearRangeInput.value = rangeVal;
+            if (clearStartInput) clearStartInput.value = startVal;
+            if (clearEndInput) clearEndInput.value = endVal;
+
+            if (downloadRangeInput) downloadRangeInput.value = rangeVal;
+            if (downloadStatusInput) downloadStatusInput.value = (statusSelect?.value || "all").trim().toLowerCase();
+            if (downloadQueryInput) downloadQueryInput.value = (searchInput?.value || "").trim();
           }
 
           function applyFilters() {
@@ -802,13 +940,69 @@
               const matchesText = !term || row.innerText.toLowerCase().includes(term);
               row.style.display = matchesStatus && matchesText ? "" : "none";
             });
-            syncExportHref();
+            syncExportAndClearControls();
           }
+
+          pickerToggle?.addEventListener("click", (e) => {
+            e.stopPropagation();
+            setPickerOpen(pickerPopover?.hidden ?? true);
+          });
+
+          document.addEventListener("click", (e) => {
+            if (pickerWrap && !pickerWrap.contains(e.target)) {
+              setPickerOpen(false);
+            }
+          });
+
+          document.addEventListener("keydown", (e) => {
+            if (e.key === "Escape") setPickerOpen(false);
+          });
+
+          clearDatesBtn?.addEventListener("click", () => {
+            if (startDateInput) startDateInput.value = "";
+            if (endDateInput) {
+              endDateInput.value = "";
+              endDateInput.removeAttribute("min");
+            }
+            syncExportAndClearControls();
+          });
+
+          startDateInput?.addEventListener("change", () => {
+            if (endDateInput && startDateInput.value) {
+              endDateInput.min = startDateInput.value;
+              if (endDateInput.value && endDateInput.value < startDateInput.value) {
+                endDateInput.value = startDateInput.value;
+              }
+            }
+            syncExportAndClearControls();
+          });
+
+          endDateInput?.addEventListener("change", syncExportAndClearControls);
+          downloadForm?.addEventListener("submit", () => {
+            syncExportAndClearControls();
+            setPickerOpen(false);
+          });
 
           searchInput?.addEventListener("input", applyFilters);
           statusSelect?.addEventListener("change", applyFilters);
+          rangeSelect?.addEventListener("change", () => {
+            syncExportAndClearControls();
+            if (isInitialRangeSync) return;
+            const rangeVal = (rangeSelect.value || "all").trim().toLowerCase();
+            const url = new URL(window.location.href);
+            url.searchParams.delete("start_date");
+            url.searchParams.delete("end_date");
+            if (rangeVal === "all") {
+              url.searchParams.delete("range");
+            } else {
+              url.searchParams.set("range", rangeVal);
+            }
+            url.hash = "leave-history";
+            window.location.assign(url.toString());
+          });
 
           applyFilters();
+          isInitialRangeSync = false;
         })();
 
         (function () {
@@ -821,7 +1015,7 @@
             "pending-requests": "pending",
             "supervised-approvals": "supervised",
             "balances-approved": "agents",
-            "leave-history": "history",
+            "leave-history": "leave-history",
           };
           const BACKEND_TO_UI = {
             "manual": "manual-leave",
@@ -829,6 +1023,8 @@
             "supervised": "supervised-approvals",
             "agents": "balances-approved",
             "history": "leave-history",
+            "leave-history": "leave-history",
+            "rejected-leaves": "leave-history",
           };
 
           const buttons = Array.from(document.querySelectorAll(".side-nav-btn"));
@@ -848,6 +1044,10 @@
           function readSavedTab() {
             const fromHash = normalizeTab(window.location.hash);
             if (fromHash) return fromHash;
+            const params = new URLSearchParams(window.location.search);
+            if (params.has("range") || params.has("history_range") || params.has("start_date") || params.has("end_date")) {
+              return "leave-history";
+            }
             try {
               const fromStorage = normalizeTab(sessionStorage.getItem(STORAGE_KEY));
               if (fromStorage) return fromStorage;
@@ -1109,9 +1309,18 @@
     let pendingForm = null;
     let pendingSubmitter = null;
     let lastFocused = null;
+    let lastClickedDecisionSubmitter = null;
+
+    document.addEventListener("click", (event) => {
+        const btn = event.target.closest("form.decision-form button[type='submit'][name='action']");
+        if (btn) {
+            lastClickedDecisionSubmitter = btn;
+        }
+    }, true);
 
     function closeConfirmModal() {
         if (modal) modal.style.display = "none";
+        if (okBtn) okBtn.textContent = "OK";
         pendingForm = null;
         pendingSubmitter = null;
         if (lastFocused && typeof lastFocused.focus === "function") {
@@ -1120,13 +1329,14 @@
         lastFocused = null;
     }
 
-    function openConfirmModal({ title, message, danger = false, form, submitter }) {
+    function openConfirmModal({ title, message, danger = false, confirmLabel = "OK", form, submitter }) {
         if (!modal || !okBtn || !bodyEl) return false;
         lastFocused = document.activeElement;
         pendingForm = form;
         pendingSubmitter = submitter || null;
         if (titleEl) titleEl.textContent = title || "Please confirm";
         bodyEl.textContent = message || "Are you sure?";
+        okBtn.textContent = confirmLabel || "OK";
         okBtn.className = danger ? "modal-btn-danger" : "modal-btn-primary";
         modal.style.display = "flex";
         okBtn.focus();
@@ -1142,6 +1352,40 @@
             return Boolean(form.querySelector('select[name="leave_type"], input[name="start_date"]'));
         }
         return PROTECTED_ACTION_PATTERNS.some((rx) => rx.test(action));
+    }
+
+    function isDecisionForm(form) {
+        return form instanceof HTMLFormElement && form.classList.contains("decision-form");
+    }
+
+    function buildDecisionConfirmation(form, submitter) {
+        const actionVal = (submitter?.value || form.dataset.confirmAction || "").trim().toLowerCase();
+        const isReject = actionVal === "reject";
+        const stage = (form.dataset.confirmStage || "Leave Review").trim();
+        const employee = (form.dataset.confirmEmployee || "").trim();
+        const leaveType = (form.dataset.confirmLeaveType || "").trim();
+        const dates = (form.dataset.confirmDates || "").trim();
+        const noteVal = (form.querySelector('input[name="note"]')?.value || "").trim();
+        const actionLabel = (submitter?.dataset.confirmLabel || (isReject ? "Reject Request" : "Approve Request")).trim();
+
+        const lines = [];
+        if (stage) lines.push(`Stage: ${stage}`);
+        if (employee) lines.push(`Employee: ${employee}`);
+        if (leaveType) lines.push(`Leave Type: ${leaveType}`);
+        if (dates) lines.push(`Dates: ${dates}`);
+        lines.push(`Decision: ${actionLabel}`);
+        lines.push(`Note: ${noteVal || "(None)"}`);
+
+        const header = isReject
+            ? "Final confirmation required — this will reject the leave request:"
+            : "Final confirmation required — this will record your approval:";
+
+        return {
+            title: isReject ? "Confirm final rejection" : "Confirm final approval",
+            message: `${header}\n\n${lines.join("\n")}`,
+            danger: isReject,
+            confirmLabel: isReject ? "Confirm Reject" : "Confirm Approve",
+        };
     }
 
     function buildConfirmationMessage(form, submitter) {
@@ -1262,17 +1506,37 @@
             return;
         }
 
+        const isDecision = isDecisionForm(form);
         const isProtected = isProtectedLeaveForm(form);
         const customConfirm = form.getAttribute("data-confirm");
-        if (!isProtected && !customConfirm) return;
+        if (!isDecision && !isProtected && !customConfirm) return;
         if (event.defaultPrevented) return;
 
-        if (isProtected && form.dataset.submitting === "true") {
+        if ((isDecision || isProtected) && form.dataset.submitting === "true") {
             event.preventDefault();
             return;
         }
 
-        const submitter = event.submitter || form.querySelector("button[type='submit'], input[type='submit']");
+        const submitter =
+            event.submitter ||
+            (isDecision && lastClickedDecisionSubmitter && form.contains(lastClickedDecisionSubmitter)
+                ? lastClickedDecisionSubmitter
+                : null) ||
+            form.querySelector("button[type='submit'], input[type='submit']");
+
+        if (isDecision && form.dataset.skipConfirm !== "true") {
+            event.preventDefault();
+            const details = buildDecisionConfirmation(form, submitter);
+            openConfirmModal({
+                title: details.title,
+                message: details.message,
+                danger: details.danger,
+                confirmLabel: details.confirmLabel,
+                form,
+                submitter,
+            });
+            return;
+        }
 
         if (isProtected && form.dataset.skipConfirm !== "true") {
             event.preventDefault();
@@ -1281,6 +1545,7 @@
                 title: action.includes("add_manual_leave") ? "Confirm manual leave entry" : "Confirm leave booking",
                 message: buildConfirmationMessage(form, submitter),
                 danger: action.includes("add_manual_leave"),
+                confirmLabel: submitter?.dataset.confirmOk || form.dataset.confirmOk || "OK",
                 form,
                 submitter,
             });
@@ -1293,6 +1558,7 @@
                 title: form.dataset.confirmTitle || "Please confirm",
                 message: customConfirm,
                 danger: form.dataset.confirmDanger === "1",
+                confirmLabel: submitter?.dataset.confirmOk || form.dataset.confirmOk || "OK",
                 form,
                 submitter,
             });

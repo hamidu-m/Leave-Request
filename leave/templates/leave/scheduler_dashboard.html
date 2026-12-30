@@ -24,13 +24,11 @@
                     onerror="this.style.display='none'; this.nextElementSibling.style.display='inline';">
             <span class="company-name" style="display:none;">UBIQUITY</span>
             <span class="role-badge">Scheduler Dashboard</span>
-            
         </div>
         <div class="portal-header-title">
             <span class="portal-header-brand">DeskEscape</span>
             <span class="portal-header-subtitle">Portal</span>
         </div>
-        <div class="user-meta" style="position: relative; display: flex; align-items: center; gap: 0.75rem;">
         <div class="user-meta" style="position: relative; display: flex; align-items: center; gap: 0.75rem;">
             {% include "leave/_program_dropdown.html" with program_empty_label="All Programs" %}
             <span>{{ profile.full_name|default:request.user.get_full_name|default:request.user.username }}</span>
@@ -217,12 +215,20 @@
                                         {% endif %}
                                     </td>
                                     <td>
-                                        <form method="post" action="{% url 'scheduler_review_leave' req.id %}" class="decision-form">
+                                        <form
+                                            method="post"
+                                            action="{% url 'scheduler_review_leave' req.id %}"
+                                            class="decision-form"
+                                            data-confirm-stage="Stage 2 Scheduler Final Approval"
+                                            data-confirm-employee="{{ req.user.get_full_name|default:req.user.username }}"
+                                            data-confirm-leave-type="{{ req.get_leave_type_display }}"
+                                            data-confirm-dates="{{ req.start_date|date:'M d, Y' }} – {{ req.end_date|date:'M d, Y' }} ({{ req.days }}d)"
+                                        >
                                             {% csrf_token %}
                                             <input type="hidden" name="return_tab" value="pending">
                                             <input type="text" name="note" value="{{ req.scheduler_note }}" placeholder="Scheduler note..." class="note-input">
-                                            <button type="submit" name="action" value="approve" class="btn-approve">Final Approve</button>
-                                            <button type="submit" name="action" value="reject" class="btn-reject">Reject</button>
+                                            <button type="submit" name="action" value="approve" class="btn-approve" data-confirm-action="approve" data-confirm-label="Final Approve">Final Approve</button>
+                                            <button type="submit" name="action" value="reject" class="btn-reject" data-confirm-action="reject" data-confirm-label="Reject Request">Reject</button>
                                         </form>
                                     </td>
                                 </tr>
@@ -242,9 +248,25 @@
                     <div class="panel-header flex-between">
                         <div>
                             <h2>Confirmed &amp; Scheduled Leaves</h2>
-                            <span class="subtext">Leaves that have completed approval. You can add or edit scheduler comments anytime.</span>
+                            <span class="subtext">Leaves that have completed approval. You can add or edit scheduler comments anytime, or clear rows from this dashboard.</span>
                         </div>
-                        <input type="search" id="approvedSearch" placeholder="Filter by agent..." class="search-input">
+                        <div style="display: flex; gap: 0.45rem; flex-wrap: wrap; align-items: center;">
+                            <input type="search" id="approvedSearch" placeholder="Filter by agent..." class="search-input">
+                            {% if approved_leaves %}
+                            <form
+                                method="post"
+                                action="{% url 'scheduler_clear_rejected_history' %}"
+                                style="display: inline; margin: 0;"
+                                data-confirm="Clear all visible confirmed leave records in your assigned programs from this dashboard? Database records are kept."
+                                data-confirm-title="Clear confirmed leaves from dashboard"
+                                data-confirm-danger="1"
+                            >
+                                {% csrf_token %}
+                                <input type="hidden" name="return_tab" value="confirmed-leaves">
+                                <button type="submit" class="btn-reject" data-confirm-ok="Clear History">Clear History</button>
+                            </form>
+                            {% endif %}
+                        </div>
                     </div>
 
                     {% if approved_leaves %}
@@ -260,6 +282,7 @@
                                     <th>Ops Approver</th>
                                     <th>Scheduler Approver</th>
                                     <th>Scheduler Note</th>
+                                    <th>Action</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -304,9 +327,23 @@
                                     <td>
                                         <form method="post" action="{% url 'scheduler_update_leave_comment' leave.id %}" class="inline-comment-form">
                                             {% csrf_token %}
-                                            <input type="hidden" name="return_tab" value="approved">
+                                            <input type="hidden" name="return_tab" value="confirmed-leaves">
                                             <input type="text" name="note" value="{{ leave.scheduler_note }}" placeholder="Add or edit scheduler note..." class="note-input">
                                             <button type="submit" class="btn-approve">Save Comment</button>
+                                        </form>
+                                    </td>
+                                    <td>
+                                        <form
+                                            method="post"
+                                            action="{% url 'scheduler_delete_rejected_leave' leave.id %}"
+                                            style="display: inline; margin: 0;"
+                                            data-confirm="Clear this {{ leave.get_status_display|escapejs }} leave request for {{ leave.user.get_full_name|default:leave.user.username|escapejs }} from your dashboard? Database records are kept."
+                                            data-confirm-title="Clear leave from dashboard"
+                                            data-confirm-danger="1"
+                                        >
+                                            {% csrf_token %}
+                                            <input type="hidden" name="return_tab" value="confirmed-leaves">
+                                            <button type="submit" class="btn-reject" data-confirm-ok="Delete">Delete</button>
                                         </form>
                                     </td>
                                 </tr>
@@ -323,9 +360,25 @@
             <!-- Tab 3: Rejected Leaves -->
             <div id="tab-rejected-leaves" class="sched-tab-panel" role="tabpanel">
                 <section class="panel">
-                    <div class="panel-header">
-                        <h2>Rejected Leaves</h2>
-                        <span class="subtext">Add or update scheduler comments on rejected leave requests.</span>
+                    <div class="panel-header flex-between">
+                        <div>
+                            <h2>Rejected Leaves</h2>
+                            <span class="subtext">Add or update scheduler comments, or clear rejected leave records from this dashboard view.</span>
+                        </div>
+                        {% if rejected_leaves %}
+                        <form
+                            method="post"
+                            action="{% url 'scheduler_clear_rejected_history' %}"
+                            style="display: inline; margin: 0;"
+                            data-confirm="Clear all visible leave history records in your assigned programs from this dashboard? Database records are kept."
+                            data-confirm-title="Clear dashboard leave history"
+                            data-confirm-danger="1"
+                        >
+                            {% csrf_token %}
+                            <input type="hidden" name="return_tab" value="rejected-leaves">
+                            <button type="submit" class="btn-reject" data-confirm-ok="Clear History">Clear History</button>
+                        </form>
+                        {% endif %}
                     </div>
 
                     {% if rejected_leaves %}
@@ -338,6 +391,7 @@
                                     <th>Date Range</th>
                                     <th>Calendar Days</th>
                                     <th>Scheduler Note</th>
+                                    <th>Action</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -359,9 +413,23 @@
                                     <td>
                                         <form method="post" action="{% url 'scheduler_update_leave_comment' leave.id %}" class="inline-comment-form">
                                             {% csrf_token %}
-                                            <input type="hidden" name="return_tab" value="approved">
+                                            <input type="hidden" name="return_tab" value="rejected-leaves">
                                             <input type="text" name="note" value="{{ leave.scheduler_note }}" placeholder="Add or edit scheduler note..." class="note-input">
                                             <button type="submit" class="btn-approve">Save Comment</button>
+                                        </form>
+                                    </td>
+                                    <td>
+                                        <form
+                                            method="post"
+                                            action="{% url 'scheduler_delete_rejected_leave' leave.id %}"
+                                            style="display: inline; margin: 0;"
+                                            data-confirm="Clear this rejected leave request for {{ leave.user.get_full_name|default:leave.user.username|escapejs }} from your dashboard? Database records are kept."
+                                            data-confirm-title="Clear leave from dashboard"
+                                            data-confirm-danger="1"
+                                        >
+                                            {% csrf_token %}
+                                            <input type="hidden" name="return_tab" value="rejected-leaves">
+                                            <button type="submit" class="btn-reject" data-confirm-ok="Delete">Delete</button>
                                         </form>
                                     </td>
                                 </tr>
@@ -383,7 +451,23 @@
                             <h2>Leave History</h2>
                             <span class="subtext">All approved and rejected leave requests in your assigned programs. Edit Scheduler comments anytime.</span>
                         </div>
-                        <input type="search" id="schedHistorySearch" placeholder="Filter by agent or status..." class="search-input">
+                        <div style="display: flex; gap: 0.45rem; flex-wrap: wrap; align-items: center;">
+                            <input type="search" id="schedHistorySearch" placeholder="Filter by agent or status..." class="search-input">
+                            {% if leave_history %}
+                            <form
+                                method="post"
+                                action="{% url 'scheduler_clear_rejected_history' %}"
+                                style="display: inline; margin: 0;"
+                                data-confirm="Clear all visible leave history records in your assigned programs from this dashboard? Database records are kept."
+                                data-confirm-title="Clear dashboard leave history"
+                                data-confirm-danger="1"
+                            >
+                                {% csrf_token %}
+                                <input type="hidden" name="return_tab" value="leave-history">
+                                <button type="submit" class="btn-reject" data-confirm-ok="Clear History">Clear History</button>
+                            </form>
+                            {% endif %}
+                        </div>
                     </div>
 
                     {% if leave_history %}
@@ -398,6 +482,7 @@
                                     <th>Attachment</th>
                                     <th>Status</th>
                                     <th>Scheduler Note</th>
+                                    <th>Action</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -433,9 +518,23 @@
                                     <td>
                                         <form method="post" action="{% url 'scheduler_update_leave_comment' leave.id %}" class="inline-comment-form">
                                             {% csrf_token %}
-                                            <input type="hidden" name="return_tab" value="history">
+                                            <input type="hidden" name="return_tab" value="leave-history">
                                             <input type="text" name="note" value="{{ leave.scheduler_note }}" placeholder="Add or edit scheduler note..." class="note-input">
                                             <button type="submit" class="btn-approve">Save Comment</button>
+                                        </form>
+                                    </td>
+                                    <td>
+                                        <form
+                                            method="post"
+                                            action="{% url 'scheduler_delete_rejected_leave' leave.id %}"
+                                            style="display: inline; margin: 0;"
+                                            data-confirm="Clear this {{ leave.get_status_display|escapejs }} leave request for {{ leave.user.get_full_name|default:leave.user.username|escapejs }} from your dashboard? Database records are kept."
+                                            data-confirm-title="Clear leave from dashboard"
+                                            data-confirm-danger="1"
+                                        >
+                                            {% csrf_token %}
+                                            <input type="hidden" name="return_tab" value="leave-history">
+                                            <button type="submit" class="btn-reject" data-confirm-ok="Delete">Delete</button>
                                         </form>
                                     </td>
                                 </tr>
@@ -523,9 +622,9 @@
 
           const UI_TO_BACKEND = {
             "pending-final": "pending",
-            "confirmed-leaves": "approved",
-            "rejected-leaves": "approved",
-            "leave-history": "history",
+            "confirmed-leaves": "confirmed-leaves",
+            "rejected-leaves": "rejected-leaves",
+            "leave-history": "leave-history",
           };
           const BACKEND_TO_UI = {
             "pending": "pending-final",
@@ -569,7 +668,7 @@
                 return;
               }
               const action = form.getAttribute("action") || "";
-              if (action.includes("logout")) return;
+              if (action.includes("logout") || action.includes("mark_all_notifications_read") || action.includes("mark_notification_read")) return;
               let input = form.querySelector('input[name="return_tab"]');
               if (!input) {
                 input = document.createElement("input");
@@ -718,6 +817,7 @@
     </script>
     <script>
       (function () {
+        const RESET_AFTER_MS = 12000;
         const modal = document.getElementById("appConfirmModal");
         const titleEl = document.getElementById("appConfirmTitle");
         const bodyEl = document.getElementById("appConfirmBody");
@@ -729,13 +829,98 @@
         let pendingForm = null;
         let pendingSubmitter = null;
         let lastFocused = null;
+        let lastClickedDecisionSubmitter = null;
+
+        document.addEventListener("click", (event) => {
+          const btn = event.target.closest("form.decision-form button[type='submit'][name='action']");
+          if (btn) {
+            lastClickedDecisionSubmitter = btn;
+          }
+        }, true);
 
         function closeModal() {
           modal.style.display = "none";
+          okBtn.textContent = "OK";
           pendingForm = null;
           pendingSubmitter = null;
           if (lastFocused && typeof lastFocused.focus === "function") lastFocused.focus();
           lastFocused = null;
+        }
+
+        function clearLockedForms() {
+          document.querySelectorAll("form[data-submitting='true']").forEach((form) => {
+            form.removeAttribute("data-submitting");
+            const timerId = Number(form.dataset.submitTimer || 0);
+            if (timerId) {
+              window.clearTimeout(timerId);
+              delete form.dataset.submitTimer;
+            }
+            form.querySelectorAll("button[type='submit'], input[type='submit']").forEach((btn) => {
+              btn.disabled = false;
+              if (btn.dataset.originalHtml !== undefined) {
+                btn.innerHTML = btn.dataset.originalHtml;
+                delete btn.dataset.originalHtml;
+              }
+            });
+          });
+        }
+
+        function finalizeSubmit(form, submitter) {
+          if (submitter && submitter.name) {
+            let actionInput = form.querySelector('input[type="hidden"][data-submitter-proxy="true"]');
+            if (!actionInput) {
+              actionInput = document.createElement("input");
+              actionInput.type = "hidden";
+              actionInput.dataset.submitterProxy = "true";
+              form.appendChild(actionInput);
+            }
+            actionInput.name = submitter.name;
+            actionInput.value = submitter.value;
+          }
+
+          form.dataset.submitting = "true";
+          form.querySelectorAll("button[type='submit'], input[type='submit']").forEach((btn) => {
+            if (btn.tagName === "BUTTON" && btn.dataset.originalHtml === undefined) {
+              btn.dataset.originalHtml = btn.innerHTML;
+            }
+            btn.disabled = true;
+            if (btn === submitter && btn.tagName === "BUTTON") {
+              btn.textContent = "Submitting...";
+            }
+          });
+
+          const timerId = window.setTimeout(clearLockedForms, RESET_AFTER_MS);
+          form.dataset.submitTimer = String(timerId);
+        }
+
+        function buildDecisionConfirmation(form, submitter) {
+          const actionVal = (submitter?.value || submitter?.dataset.confirmAction || "").trim().toLowerCase();
+          const isReject = actionVal === "reject";
+          const stage = (form.dataset.confirmStage || "Final Leave Review").trim();
+          const employee = (form.dataset.confirmEmployee || "").trim();
+          const leaveType = (form.dataset.confirmLeaveType || "").trim();
+          const dates = (form.dataset.confirmDates || "").trim();
+          const noteVal = (form.querySelector('input[name="note"]')?.value || "").trim();
+          const actionLabel = (submitter?.dataset.confirmLabel || (isReject ? "Reject Request" : "Final Approve")).trim();
+
+          const lines = [];
+          if (stage) lines.push(`Stage: ${stage}`);
+          if (employee) lines.push(`Employee: ${employee}`);
+          if (leaveType) lines.push(`Leave Type: ${leaveType}`);
+          if (dates) lines.push(`Dates: ${dates}`);
+          lines.push(`Decision: ${actionLabel}`);
+          lines.push(`Note: ${noteVal || "(None)"}`);
+
+          const header = isReject
+            ? "Final confirmation required — this will reject the leave request:"
+            : "Final confirmation required — this will mark the leave Approved:";
+
+          return {
+            title: isReject ? "Confirm final rejection" : "Confirm final approval",
+            message: `${header}\n\n${lines.join("\n")}`,
+            danger: isReject,
+            confirmLabel: isReject ? "Confirm Reject" : "Confirm Approve",
+          };
         }
 
         document.addEventListener("submit", (e) => {
@@ -745,17 +930,41 @@
             form.dataset.confirmBypass = "";
             return;
           }
-          const msg = form.getAttribute("data-confirm");
-          if (!msg) return;
+
+          const isDecision = form.classList.contains("decision-form");
+          const customMsg = form.getAttribute("data-confirm");
+          if (!isDecision && !customMsg) return;
+
+          if (isDecision && form.dataset.submitting === "true") {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            return;
+          }
 
           e.preventDefault();
           e.stopImmediatePropagation();
           lastFocused = document.activeElement;
           pendingForm = form;
-          pendingSubmitter = e.submitter || form.querySelector('button[type="submit"]');
-          if (titleEl) titleEl.textContent = form.dataset.confirmTitle || "Please confirm";
-          bodyEl.textContent = msg;
-          okBtn.className = form.dataset.confirmDanger === "1" ? "modal-btn-danger" : "modal-btn-primary";
+          pendingSubmitter =
+            e.submitter ||
+            (isDecision && lastClickedDecisionSubmitter && form.contains(lastClickedDecisionSubmitter)
+              ? lastClickedDecisionSubmitter
+              : null) ||
+            form.querySelector('button[type="submit"]');
+
+          if (isDecision) {
+            const details = buildDecisionConfirmation(form, pendingSubmitter);
+            if (titleEl) titleEl.textContent = details.title;
+            bodyEl.textContent = details.message;
+            okBtn.textContent = details.confirmLabel;
+            okBtn.className = details.danger ? "modal-btn-danger" : "modal-btn-primary";
+          } else {
+            if (titleEl) titleEl.textContent = form.dataset.confirmTitle || "Please confirm";
+            bodyEl.textContent = customMsg;
+            okBtn.textContent = pendingSubmitter?.dataset.confirmOk || form.dataset.confirmOk || "OK";
+            okBtn.className = form.dataset.confirmDanger === "1" ? "modal-btn-danger" : "modal-btn-primary";
+          }
+
           modal.style.display = "flex";
           okBtn.focus();
         }, true);
@@ -766,6 +975,9 @@
           const submitter = pendingSubmitter;
           closeModal();
           form.dataset.confirmBypass = "1";
+          if (form.classList.contains("decision-form")) {
+            finalizeSubmit(form, submitter);
+          }
           if (submitter && typeof form.requestSubmit === "function") {
             form.requestSubmit(submitter);
           } else if (typeof form.requestSubmit === "function") {
@@ -779,6 +991,8 @@
         closeBtn?.addEventListener("click", closeModal);
         modal.addEventListener("click", (e) => { if (e.target === modal) closeModal(); });
         document.addEventListener("keydown", (e) => { if (e.key === "Escape" && modal.style.display !== "none") closeModal(); });
+        window.addEventListener("pageshow", clearLockedForms);
+        document.addEventListener("reset", clearLockedForms);
       })();
     </script>
 </body>

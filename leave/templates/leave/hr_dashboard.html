@@ -198,6 +198,8 @@
                                         action="{% url 'hr_delete_program' prog.id %}"
                                         style="display: inline; margin: 0;"
                                         data-confirm="Delete program '{{ prog.name|escapejs }}'? It will be removed from program dropdowns and staff assignments."
+                                        data-confirm-title="Delete program"
+                                        data-confirm-ok="Delete"
                                         data-confirm-danger="1"
                                     >
                                         {% csrf_token %}
@@ -345,9 +347,6 @@
                                     <a href="{% url 'hr_download_csv_template' %}" class="hr-btn-soft" style="height: 36px;">
                                         &#11015; Download CSV Template
                                     </a>
-                                    <a href="{% url 'export_approved_leaves_csv' %}" class="hr-btn-soft" style="height: 36px;">
-                                        &#11015; Download Approved Leaves (CSV)
-                                    </a>
                                 </div>
                             </div>
 
@@ -408,6 +407,8 @@
                                     action="{% url 'clear_hr_audit_logs' %}"
                                     style="margin: 0;"
                                     data-confirm="Permanently clear all HR audit logs? Export the CSV first if you need a backup."
+                                    data-confirm-title="Clear HR audit logs"
+                                    data-confirm-ok="Clear Logs"
                                     data-confirm-danger="1"
                                 >
                                     {% csrf_token %}
@@ -500,7 +501,7 @@
                                         <td class="hr-supervisor-notes-cell">{{ sup.notes|default:"—" }}</td>
                                         <td>
                                             {% if not sup.user.is_superuser and sup.user.id != request.user.id %}
-                                            <form method="post" action="{% url 'hr_remove_supervisor' sup.id %}" style="margin: 0;" data-confirm="Remove {{ sup.user.profile.full_name|default:sup.user.get_full_name|default:sup.user.username|escapejs }} from the active supervisor list?" data-confirm-danger="1">
+                                            <form method="post" action="{% url 'hr_remove_supervisor' sup.id %}" style="margin: 0;" data-confirm="Remove {{ sup.user.profile.full_name|default:sup.user.get_full_name|default:sup.user.username|escapejs }} from the active supervisor list?" data-confirm-title="Remove supervisor" data-confirm-ok="Remove" data-confirm-danger="1">
                                                 {% csrf_token %}
                                                 <button type="submit" class="hr-row-btn hr-row-btn--danger">Remove</button>
                                             </form>
@@ -562,7 +563,7 @@
                                                         <span class="program-tag-chip">
                                                             <span>{{ p }}</span>
                                                             {% if can_manage_hr_accounts or member.role != "hr" and member.role != "hr_head" %}
-                                                            <form method="post" action="{% url 'hr_remove_staff_program' member.id %}" style="display: inline; margin: 0;" data-confirm="Remove {{ p|escapejs }} from {{ member.user.username|escapejs }}?" data-confirm-danger="1">
+                                                            <form method="post" action="{% url 'hr_remove_staff_program' member.id %}" style="display: inline; margin: 0;" data-confirm="Remove {{ p|escapejs }} from {{ member.user.username|escapejs }}?" data-confirm-title="Remove program" data-confirm-ok="Remove" data-confirm-danger="1">
                                                                 {% csrf_token %}
                                                                 <input type="hidden" name="program_name" value="{{ p }}">
                                                                 <input type="hidden" name="return_tab" value="assign-programs">
@@ -597,12 +598,12 @@
 
                                                 {% if member.user.id != request.user.id %}
                                                     {% if can_manage_hr_accounts or member.role != "hr" and member.role != "hr_head" %}
-                                                    <form method="post" action="{% url 'hr_reset_security_questions' member.user.id %}" style="display: inline-flex; margin: 0;" data-confirm="Reset security questions and temporary password for {{ member.user.username|escapejs }}? They will be forced to re-enroll on next login.">
+                                                    <form method="post" action="{% url 'hr_reset_security_questions' member.user.id %}" style="display: inline-flex; margin: 0;" data-confirm="Reset security questions and temporary password for {{ member.user.username|escapejs }}? They will be forced to re-enroll on next login." data-confirm-title="Reset security Q&amp;A" data-confirm-ok="Reset">
                                                         {% csrf_token %}
                                                         <button type="submit" class="hr-row-btn hr-row-btn--secondary">Reset Security Q&amp;A</button>
                                                     </form>
                                                     {% endif %}
-                                                    <form method="post" action="{% url 'hr_manage_user_status' member.user.id %}" style="display: inline-flex; margin: 0;" data-confirm="Permanently delete {{ member.user.username|escapejs }} ({{ member.get_role_display|escapejs }})? This cannot be undone." data-confirm-danger="1">
+                                                    <form method="post" action="{% url 'hr_manage_user_status' member.user.id %}" style="display: inline-flex; margin: 0;" data-confirm="Permanently delete {{ member.user.username|escapejs }} ({{ member.get_role_display|escapejs }})? This cannot be undone." data-confirm-title="Delete user account" data-confirm-ok="Delete" data-confirm-danger="1">
                                                         {% csrf_token %}
                                                         <input type="hidden" name="action" value="delete">
                                                         <button type="submit" class="hr-row-btn hr-row-btn--danger">Delete</button>
@@ -678,12 +679,12 @@
                                                 >Edit</button>
 
                                                 {% if p.user.id != request.user.id %}
-                                                <form method="post" action="{% url 'hr_reset_security_questions' p.user.id %}" style="display: inline-flex; margin: 0;" data-confirm="Reset security questions and temporary password for {{ p.user.username|escapejs }}? They will be forced to re-enroll on next login.">
+                                                <form method="post" action="{% url 'hr_reset_security_questions' p.user.id %}" style="display: inline-flex; margin: 0;" data-confirm="Reset security questions and temporary password for {{ p.user.username|escapejs }}? They will be forced to re-enroll on next login." data-confirm-title="Reset security Q&amp;A" data-confirm-ok="Reset">
                                                     {% csrf_token %}
                                                     <button type="submit" class="hr-row-btn hr-row-btn--secondary">Reset Security Q&amp;A</button>
                                                 </form>
 
-                                                <form method="post" action="{% url 'hr_manage_user_status' p.user.id %}" style="display: inline-flex; margin: 0;" data-confirm="Are you sure you want to delete {{ p.user.username|escapejs }}?" data-confirm-danger="1">
+                                                <form method="post" action="{% url 'hr_manage_user_status' p.user.id %}" style="display: inline-flex; margin: 0;" data-confirm="Are you sure you want to delete {{ p.user.username|escapejs }}?" data-confirm-title="Delete agent account" data-confirm-ok="Delete" data-confirm-danger="1">
                                                     {% csrf_token %}
                                                     <input type="hidden" name="action" value="delete">
                                                     <button type="submit" class="hr-row-btn hr-row-btn--danger">Delete</button>
@@ -711,7 +712,7 @@
                         <div class="panel-header flex-between">
                             <div>
                                 <h2>Leave History</h2>
-                                <span class="subtext">All leave stages: pending, forwarded to scheduler, approved, and rejected.</span>
+                                <span class="subtext">All leave stages: pending, forwarded to scheduler, approved, and rejected. Cleared rows are hidden from this view while database records are kept.</span>
                             </div>
                             <div class="hr-toolbar-group">
                                 <select id="hrHistoryStatusFilter" class="hr-audit-filter-control" aria-label="Filter by status">
@@ -721,10 +722,78 @@
                                     <option value="approved">Approved</option>
                                     <option value="rejected">Rejected</option>
                                 </select>
+                                <select id="hrHistoryRangeFilter" class="hr-audit-filter-control" aria-label="Filter by time range">
+                                    <option value="all" {% if history_range == "all" %}selected{% endif %}>All time</option>
+                                    <option value="last_month" {% if history_range == "last_month" %}selected{% endif %}>Last month (30d)</option>
+                                    <option value="last_4_months" {% if history_range == "last_4_months" %}selected{% endif %}>Last 4 months (120d)</option>
+                                    <option value="last_year" {% if history_range == "last_year" %}selected{% endif %}>Last year (365d)</option>
+                                </select>
                                 <input type="search" id="hrHistorySearch" placeholder="Filter by agent, program..." class="hr-toolbar-search">
-                                <a id="hrDownloadHistoryBtn" href="{% url 'export_hr_leave_history_csv' %}" class="hr-btn-soft" style="height: 36px;">
-                                    &#11015; Download Leave History (CSV)
-                                </a>
+
+                                <div class="hr-download-picker-wrap" style="position: relative; display: inline-flex; align-items: center;">
+                                    <button
+                                        type="button"
+                                        id="hrDownloadPickerToggle"
+                                        class="hr-btn-soft"
+                                        style="height: 36px;"
+                                        aria-expanded="false"
+                                        aria-controls="hrDownloadPickerPopover"
+                                    >
+                                        &#11015; Download Leave History (CSV)
+                                    </button>
+
+                                    <div
+                                        id="hrDownloadPickerPopover"
+                                        hidden
+                                        style="position: absolute; right: 0; top: calc(100% + 6px); width: 300px; padding: 0.9rem; background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16); z-index: 1200;"
+                                    >
+                                        <form
+                                            id="hrDownloadHistoryForm"
+                                            method="get"
+                                            action="{% url 'export_hr_leave_history_csv' %}"
+                                            style="display: flex; flex-direction: column; gap: 0.65rem;"
+                                        >
+                                            <input type="hidden" name="status" id="hrDownloadStatusInput" value="all">
+                                            <input type="hidden" name="q" id="hrDownloadQueryInput" value="">
+                                            <input type="hidden" name="range" id="hrDownloadRangeInput" value="{{ history_range|default:'all' }}">
+
+                                            <div class="field-group">
+                                                <label for="hrDownloadStartDate">From Date</label>
+                                                <input type="date" id="hrDownloadStartDate" name="start_date" value="{{ history_start_date|default:'' }}" class="note-input">
+                                            </div>
+                                            <div class="field-group">
+                                                <label for="hrDownloadEndDate">To Date</label>
+                                                <input type="date" id="hrDownloadEndDate" name="end_date" value="{{ history_end_date|default:'' }}" class="note-input">
+                                            </div>
+                                            <div style="display: flex; justify-content: flex-end; gap: 0.45rem;">
+                                                <button type="button" id="hrDownloadClearDatesBtn" class="hr-btn-soft">Clear Dates</button>
+                                                <button type="submit" class="hr-btn-primary">Download CSV</button>
+                                            </div>
+                                        </form>
+                                    </div>
+                                </div>
+
+                                {% if leave_history %}
+                                <form
+                                    id="hrClearHistoryForm"
+                                    method="post"
+                                    action="{% url 'hr_clear_leave_history' %}"
+                                    style="margin: 0;"
+                                    data-confirm="Clear visible leave history records from your HR dashboard view? Database records are kept."
+                                    data-confirm-title="Clear HR dashboard leave history"
+                                    data-confirm-ok="Clear History"
+                                    data-confirm-danger="1"
+                                >
+                                    {% csrf_token %}
+                                    <input type="hidden" name="return_tab" value="history">
+                                    <input type="hidden" id="hrClearHistoryRange" name="range" value="{{ history_range|default:'all' }}">
+                                    <input type="hidden" id="hrClearHistoryStartDate" name="start_date" value="{{ history_start_date|default:'' }}">
+                                    <input type="hidden" id="hrClearHistoryEndDate" name="end_date" value="{{ history_end_date|default:'' }}">
+                                    <button type="submit" class="hr-btn-danger-solid" data-loading-text="Clearing...">
+                                        Clear History
+                                    </button>
+                                </form>
+                                {% endif %}
                             </div>
                         </div>
 
@@ -1025,6 +1094,17 @@
             okBtn.focus();
           }
 
+          function resetLoadingButtons() {
+            document.querySelectorAll("button.is-loading, input.is-loading").forEach((btn) => {
+              btn.disabled = false;
+              btn.classList.remove("is-loading");
+              if (btn.dataset.originalHtml !== undefined) {
+                btn.innerHTML = btn.dataset.originalHtml;
+                delete btn.dataset.originalHtml;
+              }
+            });
+          }
+
           document.addEventListener("submit", (e) => {
             const form = e.target;
             if (!(form instanceof HTMLFormElement)) return;
@@ -1082,6 +1162,8 @@
               closeModal();
             }
           });
+          window.addEventListener("pageshow", resetLoadingButtons);
+          document.addEventListener("reset", resetLoadingButtons);
         })();
     </script>
 
@@ -1260,6 +1342,9 @@
           function setSubmitLoading(form, submitter) {
             const btn = submitter || form.querySelector('button[type="submit"]');
             if (!btn || btn.dataset.loadingBound === "1") return;
+            if (btn.dataset.originalHtml === undefined) {
+              btn.dataset.originalHtml = btn.innerHTML;
+            }
             const loadingText = btn.dataset.loadingText || "Submitting...";
             btn.disabled = true;
             btn.classList.add("is-loading");
@@ -1528,19 +1613,43 @@
         (function () {
           const searchInput = document.getElementById("hrHistorySearch");
           const statusSelect = document.getElementById("hrHistoryStatusFilter");
-          const downloadLink = document.getElementById("hrDownloadHistoryBtn");
-          const baseExportUrl = downloadLink ? downloadLink.getAttribute("href").split("?")[0] : "";
-          const rows = Array.from(document.querySelectorAll("#hrHistoryTable .hr-history-row"));
+          const rangeSelect = document.getElementById("hrHistoryRangeFilter");
+          const clearRangeInput = document.getElementById("hrClearHistoryRange");
+          const clearStartInput = document.getElementById("hrClearHistoryStartDate");
+          const clearEndInput = document.getElementById("hrClearHistoryEndDate");
 
-          function syncExportLink() {
-            if (!downloadLink || !baseExportUrl) return;
-            const params = new URLSearchParams();
-            const status = (statusSelect?.value || "all").toLowerCase();
-            const term = (searchInput?.value || "").trim();
-            if (status && status !== "all") params.set("status", status);
-            if (term) params.set("q", term);
-            const qs = params.toString();
-            downloadLink.href = qs ? `${baseExportUrl}?${qs}` : baseExportUrl;
+          const pickerWrap = document.querySelector(".hr-download-picker-wrap");
+          const pickerToggle = document.getElementById("hrDownloadPickerToggle");
+          const pickerPopover = document.getElementById("hrDownloadPickerPopover");
+          const downloadForm = document.getElementById("hrDownloadHistoryForm");
+          const downloadStatusInput = document.getElementById("hrDownloadStatusInput");
+          const downloadQueryInput = document.getElementById("hrDownloadQueryInput");
+          const downloadRangeInput = document.getElementById("hrDownloadRangeInput");
+          const startDateInput = document.getElementById("hrDownloadStartDate");
+          const endDateInput = document.getElementById("hrDownloadEndDate");
+          const clearDatesBtn = document.getElementById("hrDownloadClearDatesBtn");
+
+          const rows = Array.from(document.querySelectorAll("#hrHistoryTable .hr-history-row"));
+          let isInitialRangeSync = true;
+
+          function setPickerOpen(open) {
+            if (!pickerPopover || !pickerToggle) return;
+            pickerPopover.hidden = !open;
+            pickerToggle.setAttribute("aria-expanded", open ? "true" : "false");
+          }
+
+          function syncExportAndClearControls() {
+            const rangeVal = (rangeSelect?.value || "all").toLowerCase();
+            const startVal = (startDateInput?.value || "").trim();
+            const endVal = (endDateInput?.value || "").trim();
+
+            if (clearRangeInput) clearRangeInput.value = rangeVal;
+            if (clearStartInput) clearStartInput.value = startVal;
+            if (clearEndInput) clearEndInput.value = endVal;
+
+            if (downloadRangeInput) downloadRangeInput.value = rangeVal;
+            if (downloadStatusInput) downloadStatusInput.value = (statusSelect?.value || "all").toLowerCase();
+            if (downloadQueryInput) downloadQueryInput.value = (searchInput?.value || "").trim();
           }
 
           function applyHistoryFilters() {
@@ -1554,12 +1663,67 @@
               row.style.display = matchesStatus && matchesText ? "" : "none";
             });
 
-            syncExportLink();
+            syncExportAndClearControls();
           }
+
+          pickerToggle?.addEventListener("click", (e) => {
+            e.stopPropagation();
+            setPickerOpen(pickerPopover?.hidden ?? true);
+          });
+
+          document.addEventListener("click", (e) => {
+            if (pickerWrap && !pickerWrap.contains(e.target)) {
+              setPickerOpen(false);
+            }
+          });
+
+          document.addEventListener("keydown", (e) => {
+            if (e.key === "Escape") setPickerOpen(false);
+          });
+
+          clearDatesBtn?.addEventListener("click", () => {
+            if (startDateInput) startDateInput.value = "";
+            if (endDateInput) endDateInput.value = "";
+            if (endDateInput) endDateInput.removeAttribute("min");
+            syncExportAndClearControls();
+          });
+
+          startDateInput?.addEventListener("change", () => {
+            if (endDateInput && startDateInput.value) {
+              endDateInput.min = startDateInput.value;
+              if (endDateInput.value && endDateInput.value < startDateInput.value) {
+                endDateInput.value = startDateInput.value;
+              }
+            }
+            syncExportAndClearControls();
+          });
+
+          endDateInput?.addEventListener("change", syncExportAndClearControls);
+          downloadForm?.addEventListener("submit", () => {
+            syncExportAndClearControls();
+            setPickerOpen(false);
+          });
 
           searchInput?.addEventListener("input", applyHistoryFilters);
           statusSelect?.addEventListener("change", applyHistoryFilters);
-          syncExportLink();
+          rangeSelect?.addEventListener("change", () => {
+            syncExportAndClearControls();
+            if (isInitialRangeSync) return;
+            const rangeVal = (rangeSelect.value || "all").toLowerCase();
+            const url = new URL(window.location.href);
+            url.searchParams.delete("start_date");
+            url.searchParams.delete("end_date");
+            if (rangeVal === "all") {
+              url.searchParams.delete("range");
+            } else {
+              url.searchParams.set("range", rangeVal);
+            }
+            url.hash = "leave-history";
+            window.location.assign(url.toString());
+          });
+
+          syncExportAndClearControls();
+          isInitialRangeSync = false;
         })();
 
         (function () {
@@ -1678,7 +1842,10 @@
             if (hashTab) return hashTab;
 
             const params = new URLSearchParams(window.location.search);
-            if (params.has("log_range") || params.has("start_date") || params.has("end_date")) {
+            if (params.has("range") || params.has("history_range") || params.has("start_date") || params.has("end_date")) {
+              return "leave-history";
+            }
+            if (params.has("log_range")) {
               return "onboarding";
             }
 
@@ -1724,6 +1891,7 @@
           document.addEventListener("submit", (event) => {
             const form = event.target;
             if (!(form instanceof HTMLFormElement)) return;
+            if (form.classList.contains("logout-form")) return;
             if ((form.method || "get").toLowerCase() !== "post") return;
 
             const activeTab = getActiveTab();
@@ -1941,8 +2109,11 @@
             modal.style.display = "none";
           }
 
-          document.querySelectorAll(".edit-agent-btn").forEach((btn) => {
-            btn.addEventListener("click", () => openEditModal(btn));
+          document.addEventListener("click", (e) => {
+            const btn = e.target.closest(".edit-agent-btn");
+            if (!btn) return;
+            e.preventDefault();
+            openEditModal(btn);
           });
 
           closeBtn?.addEventListener("click", closeEditModal);

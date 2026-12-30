@@ -146,6 +146,27 @@
       .topbar .btn-export:hover {
         background: rgba(255, 255, 255, 0.24);
       }
+
+      .panel .my-leave-balances {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+        gap: 0.85rem;
+      }
+
+      .panel .my-leave-balance-card,
+      .panel .my-leave-balance-card[data-leave-key],
+      .panel .my-leave-balance-card[data-leave-key="annual"],
+      .panel .my-leave-balance-card[data-leave-key="unpaid"],
+      .panel .my-leave-balance-card[data-leave-key="maternity"],
+      .panel .my-leave-balance-card[data-leave-key="paternity"],
+      .panel .my-leave-balance-card[data-leave-key="bereavement"],
+      .panel .my-leave-balance-card[data-leave-key="birthday"],
+      .panel .my-leave-balance-card[data-leave-key="compassionate"] {
+        border-radius: 10px;
+        padding: 0.95rem 1rem;
+        border: 1px solid #bfdbfe;
+        background: #eff6ff;
+      }
     </style>
 </head>
 <body>
@@ -161,7 +182,6 @@
           <span class="portal-header-subtitle">Portal</span>
         </div>
         <div class="user-meta" style="position: relative; display: flex; align-items: center; gap: 0.75rem;">
-        <div class="user-meta" style="position: relative;">
             {% include "leave/_program_dropdown.html" %}
             <span>{{ profile.full_name|default:request.user.get_full_name|default:request.user.username }}</span>
 
@@ -262,7 +282,7 @@
             <div>
                 <strong>Assigned Leave Supervisor:</strong>
                 {% if supervisor %}
-                    <span class="tag">{{ supervisor.get_full_name|default:supervisor.username }} (@{{ supervisor.username }})</span>
+                    <span class="tag">{{ supervisor.get_full_name|default:supervisor.username }}</span>
                 {% else %}
                     <span class="badge-status pending">Not assigned yet</span>
                 {% endif %}
@@ -294,7 +314,7 @@
             <section class="panel">
                 <div class="panel-header">
                     <h2>My Leave Balances</h2>
-                    <span class="subtext">Annual Leave is 21 days per cycle for staff; other categories follow fixed annual entitlements.</span>
+                    <span class="subtext">Annual Leave accrues monthly with carry-over across cycles; other categories follow fixed annual entitlements.</span>
                 </div>
 
                 {% if balances %}
@@ -316,7 +336,7 @@
                     <h2>Request Personal Leave</h2>
                     <span class="subtext">
                         {% if supervisor %}
-                            Routed strictly to your assigned supervisor (@{{ supervisor.username }}) for approval — no Scheduler step required.
+                            Routed strictly to your assigned supervisor for approval.
                         {% else %}
                             No supervisor is assigned yet. Contact HR or an administrator to assign your leave supervisor.
                         {% endif %}
@@ -361,9 +381,25 @@
         <!-- Tab 2: My Leave History -->
         <div id="tab-my-history" class="staff-tab-panel {% if not can_book_tab %}is-active{% endif %}" role="tabpanel">
             <section class="panel">
-                <div class="panel-header">
-                    <h2>My Leave History</h2>
-                    <span class="subtext">Track your submitted leave requests, supervisor decisions, and notes. Pending requests can be cancelled and removed before Ops approval.</span>
+                <div class="panel-header flex-between">
+                    <div>
+                        <h2>My Leave History</h2>
+                        <span class="subtext">Track your submitted leave requests, supervisor decisions, and notes. Pending requests can be cancelled; cleared items are hidden from this dashboard while database records are kept.</span>
+                    </div>
+                    {% if history %}
+                    <form
+                        method="post"
+                        action="{% url 'staff_clear_leave_history' %}"
+                        style="display: inline; margin: 0;"
+                        data-confirm="Clear all visible leave history records from your dashboard? Database records are kept."
+                        data-confirm-title="Clear dashboard leave history"
+                        data-confirm-danger="1"
+                    >
+                        {% csrf_token %}
+                        <input type="hidden" name="return_tab" value="history">
+                        <button type="submit" class="btn-reject" data-confirm-ok="Clear History">Clear History</button>
+                    </form>
+                    {% endif %}
                 </div>
 
                 {% if history %}
@@ -413,19 +449,34 @@
                                 <td>{{ req.ops_reviewer.username|default:"—" }}</td>
                                 <td>{{ req.ops_note|default:req.agent_comment|default:"—" }}</td>
                                 <td>
-                                    {% if req.status == "pending" %}
-                                        {% if caps.cancel_own_leave or request.user.is_superuser %}
-                                        <form method="post" action="{% url 'cancel_request' req.pk %}" style="display:inline;" onsubmit="return confirm('Cancel and remove this pending leave request?');">
+                                    <div style="display: inline-flex; gap: 0.35rem; flex-wrap: wrap; align-items: center;">
+                                        {% if req.status == "pending" and caps.cancel_own_leave or req.status == "pending" and request.user.is_superuser %}
+                                        <form
+                                            method="post"
+                                            action="{% url 'cancel_request' req.pk %}"
+                                            style="display: inline; margin: 0;"
+                                            data-confirm="Cancel and remove this pending leave request?"
+                                            data-confirm-title="Cancel leave request"
+                                            data-confirm-danger="1"
+                                        >
                                             {% csrf_token %}
                                             <input type="hidden" name="return_tab" value="history">
                                             <button type="submit" class="btn-secondary">Cancel</button>
                                         </form>
-                                        {% else %}
-                                        —
                                         {% endif %}
-                                    {% else %}
-                                    —
-                                    {% endif %}
+                                        <form
+                                            method="post"
+                                            action="{% url 'staff_delete_leave_history' req.pk %}"
+                                            style="display: inline; margin: 0;"
+                                            data-confirm="Clear this {{ req.get_status_display|escapejs }} leave request from your dashboard? Database records are kept."
+                                            data-confirm-title="Clear leave from dashboard"
+                                            data-confirm-danger="1"
+                                        >
+                                            {% csrf_token %}
+                                            <input type="hidden" name="return_tab" value="history">
+                                            <button type="submit" class="btn-reject" data-confirm-ok="Delete">Delete</button>
+                                        </form>
+                                    </div>
                                 </td>
                             </tr>
                             {% endif %}
@@ -482,12 +533,20 @@
                                     {% endif %}
                                 </td>
                                 <td>
-                                    <form method="post" action="{% url 'supervisor_review_leave' req.id %}" class="decision-form">
+                                    <form
+                                        method="post"
+                                        action="{% url 'supervisor_review_leave' req.id %}"
+                                        class="decision-form"
+                                        data-confirm-stage="Supervised Approval"
+                                        data-confirm-employee="{{ req.user.profile.full_name|default:req.user.get_full_name|default:req.user.username }}"
+                                        data-confirm-leave-type="{{ req.get_leave_type_display }}"
+                                        data-confirm-dates="{{ req.start_date|date:'M d, Y' }} – {{ req.end_date|date:'M d, Y' }} ({{ req.days }}d)"
+                                    >
                                         {% csrf_token %}
                                         <input type="hidden" name="return_tab" value="supervised">
                                         <input type="text" name="note" placeholder="Optional note" class="note-input">
-                                        <button type="submit" name="action" value="approve" class="btn-approve">Approve</button>
-                                        <button type="submit" name="action" value="reject" class="btn-reject">Reject</button>
+                                        <button type="submit" name="action" value="approve" class="btn-approve" data-confirm-action="approve" data-confirm-label="Approve Request">Approve</button>
+                                        <button type="submit" name="action" value="reject" class="btn-reject" data-confirm-action="reject" data-confirm-label="Reject Request">Reject</button>
                                     </form>
                                 </td>
                             </tr>
@@ -503,6 +562,21 @@
         {% endif %}
         {% endwith %}
     </main>
+
+    <!-- Shared In-Page Confirmation Modal -->
+    <div id="appConfirmModal" class="filter-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="appConfirmTitle">
+      <div class="filter-modal" style="max-width: 440px;">
+        <div class="filter-modal__header">
+          <h2 id="appConfirmTitle">Please confirm</h2>
+          <button type="button" id="appConfirmCloseBtn" class="filter-modal__close" aria-label="Close">&times;</button>
+        </div>
+        <div id="appConfirmBody" style="padding: 1.15rem 1.25rem; display: flex; flex-direction: column; gap: 0.45rem; white-space: pre-line;"></div>
+        <div class="filter-modal__footer">
+          <button type="button" id="appConfirmCancelBtn" class="modal-btn-outline">Cancel</button>
+          <button type="button" id="appConfirmOkBtn" class="modal-btn-primary">OK</button>
+        </div>
+      </div>
+    </div>
 
     <script>
         (function () {
@@ -553,7 +627,13 @@
             document.querySelectorAll("form").forEach((form) => {
               if (form.classList.contains("logout-form")) return;
               const action = form.getAttribute("action") || "";
-              if (action.includes("logout")) return;
+              if (
+                action.includes("logout") ||
+                action.includes("mark_all_notifications_read") ||
+                action.includes("mark_notification_read") ||
+                action.includes("staff_clear_leave_history") ||
+                action.includes("staff_delete_leave_history")
+              ) return;
               let input = form.querySelector('input[name="return_tab"]');
               if (!input) {
                 input = document.createElement("input");
@@ -607,7 +687,14 @@
             if (!(form instanceof HTMLFormElement)) return;
             if (form.classList.contains("logout-form")) return;
             const action = form.getAttribute("action") || "";
-            if (form.classList.contains("decision-form") || action.includes("cancel_request")) {
+            if (
+              form.classList.contains("decision-form") ||
+              action.includes("cancel_request") ||
+              action.includes("mark_all_notifications_read") ||
+              action.includes("mark_notification_read") ||
+              action.includes("staff_clear_leave_history") ||
+              action.includes("staff_delete_leave_history")
+            ) {
               return;
             }
             const currentUi = readSavedTab();
@@ -853,6 +940,51 @@
         /\/dashboard\/?$/,
     ];
 
+    const modal = document.getElementById("appConfirmModal");
+    const titleEl = document.getElementById("appConfirmTitle");
+    const bodyEl = document.getElementById("appConfirmBody");
+    const okBtn = document.getElementById("appConfirmOkBtn");
+    const cancelBtn = document.getElementById("appConfirmCancelBtn");
+    const closeBtn = document.getElementById("appConfirmCloseBtn");
+
+    let pendingForm = null;
+    let pendingSubmitter = null;
+    let lastFocused = null;
+    let lastClickedDecisionSubmitter = null;
+
+    document.addEventListener("click", (event) => {
+        const btn = event.target.closest("form.decision-form button[type='submit'][name='action']");
+        if (btn) {
+            lastClickedDecisionSubmitter = btn;
+        }
+    }, true);
+
+    function closeConfirmModal() {
+        if (modal) modal.style.display = "none";
+        pendingForm = null;
+        pendingSubmitter = null;
+        if (lastFocused && typeof lastFocused.focus === "function") {
+            lastFocused.focus();
+        }
+        lastFocused = null;
+    }
+
+    function openConfirmModal({ title, message, danger = false, confirmLabel = "OK", form, submitter }) {
+        if (!modal || !okBtn || !bodyEl) {
+            return window.confirm(message || "Are you sure?");
+        }
+        lastFocused = document.activeElement;
+        pendingForm = form;
+        pendingSubmitter = submitter || null;
+        if (titleEl) titleEl.textContent = title || "Please confirm";
+        bodyEl.textContent = message || "Are you sure?";
+        okBtn.textContent = confirmLabel || "OK";
+        okBtn.className = danger ? "modal-btn-danger" : "modal-btn-primary";
+        modal.style.display = "flex";
+        okBtn.focus();
+        return true;
+    }
+
     function isProtectedLeaveForm(form) {
         if (!(form instanceof HTMLFormElement)) return false;
         if (form.dataset.noDoubleSubmitGuard === "true") return true;
@@ -862,6 +994,40 @@
             return Boolean(form.querySelector('select[name="leave_type"], input[name="start_date"]'));
         }
         return PROTECTED_ACTION_PATTERNS.some((rx) => rx.test(action));
+    }
+
+    function isDecisionForm(form) {
+        return form instanceof HTMLFormElement && form.classList.contains("decision-form");
+    }
+
+    function buildDecisionConfirmation(form, submitter) {
+        const actionVal = (submitter?.value || submitter?.dataset.confirmAction || "").trim().toLowerCase();
+        const isReject = actionVal === "reject";
+        const stage = (form.dataset.confirmStage || "Supervised Approval").trim();
+        const employee = (form.dataset.confirmEmployee || "").trim();
+        const leaveType = (form.dataset.confirmLeaveType || "").trim();
+        const dates = (form.dataset.confirmDates || "").trim();
+        const noteVal = (form.querySelector('input[name="note"]')?.value || "").trim();
+        const actionLabel = (submitter?.dataset.confirmLabel || (isReject ? "Reject Request" : "Approve Request")).trim();
+
+        const lines = [];
+        if (stage) lines.push(`Stage: ${stage}`);
+        if (employee) lines.push(`Employee: ${employee}`);
+        if (leaveType) lines.push(`Category: ${leaveType}`);
+        if (dates) lines.push(`Dates: ${dates}`);
+        lines.push(`Decision: ${actionLabel}`);
+        lines.push(`Note: ${noteVal || "(None)"}`);
+
+        const header = isReject
+            ? "Final confirmation required — this will reject the leave request:"
+            : "Final confirmation required — this will approve the leave request:";
+
+        return {
+            title: isReject ? "Confirm final rejection" : "Confirm final approval",
+            message: `${header}\n\n${lines.join("\n")}`,
+            danger: isReject,
+            confirmLabel: isReject ? "Confirm Reject" : "Confirm Approve",
+        };
     }
 
     function buildConfirmationMessage(form, submitter) {
@@ -916,25 +1082,7 @@
         });
     }
 
-    document.addEventListener("submit", (event) => {
-        const form = event.target;
-        if (!isProtectedLeaveForm(form)) return;
-        if (event.defaultPrevented) return;
-
-        if (form.dataset.submitting === "true") {
-            event.preventDefault();
-            return;
-        }
-
-        const submitter = event.submitter || form.querySelector("button[type='submit'], input[type='submit']");
-        if (form.dataset.skipConfirm !== "true") {
-            const confirmed = window.confirm(buildConfirmationMessage(form, submitter));
-            if (!confirmed) {
-                event.preventDefault();
-                return;
-            }
-        }
-
+    function finalizeSubmit(form, submitter) {
         if (submitter && submitter.name) {
             let actionInput = form.querySelector('input[type="hidden"][data-submitter-proxy="true"]');
             if (!actionInput) {
@@ -960,6 +1108,108 @@
 
         const timerId = window.setTimeout(clearLockedForms, RESET_AFTER_MS);
         form.dataset.submitTimer = String(timerId);
+    }
+
+    okBtn?.addEventListener("click", () => {
+        if (!pendingForm) return;
+        const form = pendingForm;
+        const submitter = pendingSubmitter;
+        closeConfirmModal();
+
+        form.dataset.confirmBypass = "1";
+        if (isDecisionForm(form) || isProtectedLeaveForm(form)) {
+            finalizeSubmit(form, submitter);
+        }
+
+        if (submitter && typeof form.requestSubmit === "function") {
+            form.requestSubmit(submitter);
+        } else if (typeof form.requestSubmit === "function") {
+            form.requestSubmit();
+        } else {
+            form.submit();
+        }
+    });
+
+    cancelBtn?.addEventListener("click", closeConfirmModal);
+    closeBtn?.addEventListener("click", closeConfirmModal);
+    modal?.addEventListener("click", (e) => {
+        if (e.target === modal) closeConfirmModal();
+    });
+    document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && modal && modal.style.display !== "none") {
+            closeConfirmModal();
+        }
+    });
+
+    document.addEventListener("submit", (event) => {
+        const form = event.target;
+        if (!(form instanceof HTMLFormElement)) return;
+
+        if (form.dataset.confirmBypass === "1") {
+            form.dataset.confirmBypass = "";
+            return;
+        }
+
+        const isDecision = isDecisionForm(form);
+        const isProtected = isProtectedLeaveForm(form);
+        const customConfirm = form.getAttribute("data-confirm");
+        if (!isDecision && !isProtected && !customConfirm) return;
+        if (event.defaultPrevented) return;
+
+        if ((isDecision || isProtected) && form.dataset.submitting === "true") {
+            event.preventDefault();
+            return;
+        }
+
+        const submitter =
+            event.submitter ||
+            (isDecision && lastClickedDecisionSubmitter && form.contains(lastClickedDecisionSubmitter)
+                ? lastClickedDecisionSubmitter
+                : null) ||
+            form.querySelector("button[type='submit'], input[type='submit']");
+
+        if (isDecision && form.dataset.skipConfirm !== "true") {
+            event.preventDefault();
+            const details = buildDecisionConfirmation(form, submitter);
+            openConfirmModal({
+                title: details.title,
+                message: details.message,
+                danger: details.danger,
+                confirmLabel: details.confirmLabel,
+                form,
+                submitter,
+            });
+            return;
+        }
+
+        if (isProtected && form.dataset.skipConfirm !== "true") {
+            event.preventDefault();
+            const action = (form.getAttribute("action") || "").toLowerCase();
+            openConfirmModal({
+                title: action.includes("add_manual_leave") ? "Confirm manual leave entry" : "Confirm leave booking",
+                message: buildConfirmationMessage(form, submitter),
+                danger: action.includes("add_manual_leave"),
+                confirmLabel: "OK",
+                form,
+                submitter,
+            });
+            return;
+        }
+
+        if (customConfirm) {
+            event.preventDefault();
+            openConfirmModal({
+                title: form.dataset.confirmTitle || "Please confirm",
+                message: customConfirm,
+                danger: form.dataset.confirmDanger === "1",
+                confirmLabel: submitter?.dataset.confirmOk || form.dataset.confirmOk || "OK",
+                form,
+                submitter,
+            });
+            return;
+        }
+
+        finalizeSubmit(form, submitter);
     });
 
     window.addEventListener("pageshow", clearLockedForms);

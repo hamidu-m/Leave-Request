@@ -18,6 +18,64 @@
       .agent-tab-panel.is-active {
         display: block;
       }
+
+      .balances-panel {
+        background: var(--surface, #ffffff);
+        border: 1px solid var(--border, #e2e8f0);
+        border-radius: 12px;
+        padding: 1.25rem 1.35rem;
+      }
+
+      .balances-panel-header {
+        margin-bottom: 1rem;
+      }
+
+      .balances-panel-header h2 {
+        margin: 0 0 0.25rem;
+        font-size: 1.2rem;
+        font-weight: 700;
+        color: var(--text, #0f172a);
+      }
+
+      .balances-panel-header .subtext {
+        display: block;
+        font-size: 0.9rem;
+        color: var(--muted, #64748b);
+      }
+
+      .balances-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+        gap: 0.85rem;
+      }
+
+      .balance-tile {
+        background: var(--surface, #ffffff);
+        border: 1px solid var(--border, #e2e8f0);
+        border-radius: 10px;
+        padding: 0.95rem 1rem;
+        display: flex;
+        flex-direction: column;
+        gap: 0.35rem;
+      }
+
+      .balance-tile__label {
+        font-size: 0.85rem;
+        font-weight: 500;
+        color: var(--muted, #64748b);
+      }
+
+      .balance-tile__value {
+        font-size: 1.35rem;
+        font-weight: 700;
+        line-height: 1.2;
+        color: var(--text, #0f172a);
+      }
+
+      .balance-tile__sub {
+        font-size: 0.82rem;
+        color: var(--muted, #64748b);
+      }
     </style>
   </head>
   <body>
@@ -172,17 +230,23 @@
         <!-- Tab 1: Home (Leave Balance Cards) -->
         {% if caps.view_own_balances or caps.book_own_leave or profile.role == 'agent' or request.user.is_superuser %}
         <div id="tab-home" class="agent-tab-panel is-active" role="tabpanel">
-          <div class="container-style">
-            {% for b in balances %}
-            <div class="card-btn">
-              <div class="card-title">{{ b.label }}</div>
-              <div class="metrics-row">
-                <div class="metric">Available <strong class="text-green">{{ b.available|floatformat:"-2" }} Day{{ b.available|pluralize }}</strong></div>
-                <div class="metric">Used <strong class="text-grey">{{ b.used }} Day{{ b.used|pluralize }}</strong></div>
-              </div>
+          <section class="balances-panel">
+            <div class="balances-panel-header">
+              <h2>My Leave Balances</h2>
+              <span class="subtext">Annual Leave accrues monthly with carry-over across cycles; other categories follow fixed annual entitlements.</span>
             </div>
-            {% endfor %}
-          </div>
+            {% if balances %}
+            <div class="balances-grid">
+              {% for b in balances %}
+              <div class="balance-tile" data-leave-key="{{ b.key|default:'' }}" data-leave-label="{{ b.label }}" data-available="{{ b.available }}">
+                <div class="balance-tile__label">{{ b.label }}</div>
+                <div class="balance-tile__value">{{ b.available|floatformat:"-2" }} day(s)</div>
+                <div class="balance-tile__sub">Used: {{ b.used }} day(s)</div>
+              </div>
+              {% endfor %}
+            </div>
+            {% endif %}
+          </section>
         </div>
         {% endif %}
 
@@ -287,7 +351,7 @@
                     <td>
                       {% if r.status == 'pending' or r.status == 'rejected' or r.status == 'cancelled' or r.status == 'approved' %}
                         {% if not caps or caps.cancel_own_leave or request.user.is_superuser or profile.role == 'agent' %}
-                        <form method="post" action="{% url 'cancel_request' r.pk %}" style="margin:0;" data-confirm="Delete this leave request from your history?" data-confirm-danger="1">
+                        <form method="post" action="{% url 'cancel_request' r.pk %}" style="margin:0;" data-confirm="Delete this leave request from your history?" data-confirm-title="Delete leave request" data-confirm-danger="1">
                           {% csrf_token %}
                           <input type="hidden" name="return_tab" value="history">
                           <button type="submit" class="btn-cancel">Delete</button>
@@ -624,7 +688,7 @@
           lastFocused = null;
         }
 
-        function openConfirmModal({ title, message, danger = false, form, submitter }) {
+        function openConfirmModal({ title, message, danger = false, confirmLabel = "OK", form, submitter }) {
           if (!modal || !okBtn || !bodyEl) {
             return false;
           }
@@ -633,6 +697,7 @@
           pendingSubmitter = submitter || null;
           if (titleEl) titleEl.textContent = title || "Please confirm";
           bodyEl.textContent = message || "Are you sure?";
+          okBtn.textContent = confirmLabel || "OK";
           okBtn.className = danger ? "modal-btn-danger" : "modal-btn-primary";
           modal.style.display = "flex";
           okBtn.focus();
@@ -737,9 +802,7 @@
           closeConfirmModal();
 
           form.dataset.confirmBypass = "1";
-          if (isProtectedLeaveForm(form)) {
-            finalizeSubmit(form, submitter);
-          }
+          finalizeSubmit(form, submitter);
 
           if (submitter && typeof form.requestSubmit === "function") {
             form.requestSubmit(submitter);
@@ -790,6 +853,7 @@
               title: action.includes("add_manual_leave") ? "Confirm manual leave entry" : "Confirm leave booking",
               message: buildConfirmationMessage(form, submitter),
               danger: action.includes("add_manual_leave"),
+              confirmLabel: action.includes("add_manual_leave") ? "Confirm" : "Submit Request",
               form,
               submitter,
             });
@@ -798,12 +862,14 @@
 
           if (customConfirm) {
             event.preventDefault();
+            const isDanger =
+              form.dataset.confirmDanger === "1" ||
+              Boolean(submitter?.classList.contains("btn-cancel"));
             openConfirmModal({
               title: form.dataset.confirmTitle || "Please confirm",
               message: customConfirm,
-              danger:
-                form.dataset.confirmDanger === "1" ||
-                Boolean(submitter?.classList.contains("btn-cancel")),
+              danger: isDanger,
+              confirmLabel: isDanger ? "Delete" : "OK",
               form,
               submitter,
             });

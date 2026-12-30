@@ -14,6 +14,7 @@ from django.urls import reverse
 from .forms import LeaveRequestForm
 from .leave_logic import balances_for, count_calendar_days
 from .models import (
+    DismissedLeaveHistory,
     HRAuditLog,
     LeaveRequest,
     LeaveRequestAttachment,
@@ -928,7 +929,9 @@ class LeaveEmailNotificationTests(BaseDeskEscapeTestCase):
 
         forwarded_recipients = self._all_recipients()
         self.assertIn(sched.email.lower(), forwarded_recipients)
-        self.assertIn(hr.email.lower(), forwarded_recipients)
+        self.assertIn(tl.email.lower(), forwarded_recipients)
+        self.assertNotIn(hr.email.lower(), forwarded_recipients)
+        self.assertNotIn(ops.email.lower(), forwarded_recipients)
 
     def test_ops_rejection_emails_user_and_scheduler_approval_emails_stakeholders(self):
         agent, _ = self.make_user("agent.dec", program="Customer Care", hire_days_ago=30)
@@ -1069,7 +1072,6 @@ class LeaveFormDraftPreservationTests(BaseDeskEscapeTestCase):
             "Keep my draft comment",
         )
 
-        # Subsequent GET without error should have popped/cleared the draft
         dash_clean = self.client.get(reverse("staff_dashboard"))
         self.assertIsNone(dash_clean.context["self_form"].data.get("agent_comment"))
 
@@ -1190,4 +1192,377 @@ class SeniorOpsLeaveHistoryAndExportTests(BaseDeskEscapeTestCase):
         username_idx = header.index("username")
         for row in rows[1:]:
             self.assertEqual(row[username_idx], "agent.sc")
-            self.assertEqual(row[status_idx], "Approved by Ops (Awaiting Scheduler)")
+            self.assertEqual(row[status_idx], "Forwarded to Scheduler")
+
+
+class LeaveHistoryRangeAndClearTests(BaseDeskEscapeTestCase):
+    def test_hr_csv_overlap_filter_and_status_label(self):
+        hr_user, _ = self.make_user("hr.range", role="hr_head")
+        agent_a, _ = self.make_user("agent.range.a", program="Alpha")
+        agent_b, _ = self.make_user("agent.range.b", program="Beta")
+
+        today = date.today()
+        LeaveRequest.objects.create(
+            user=agent_a,
+            leave_type="annual",
+            start_date=today - timedelta(days=10),
+            end_date=today + timedelta(days=5),
+            days=5,
+            status="ops_approved",
+        )
+        LeaveRequest.objects.create(
+            user=agent_b,
+            leave_type="annual",
+            start_date=today + timedelta(days=60),
+            end_date=today + timedelta(days=65),
+            days=6,
+            status="rejected",
+        )
+
+        self.client.login(username="hr.range", password="Password!2027")
+        start = (today - timedelta(days=20)).isoformat()
+        end = (today - timedelta(days=5)).isoformat()
+
+        resp = self.client.get(
+            reverse("export_hr_leave_history_csv"),
+            {"start_date": start, "end_date": end},
+        )
+        self.assertEqual(resp.status_code, 200)
+        body = resp.content.decode("utf-8")
+        self.assertIn("agent.range.a", body)
+        self.assertNotIn("agent.range.b", body)
+        self.assertIn(f"hr_leave_history_{start}_to_{end}.csv", resp["Content-Disposition"])
+
+        resp_ops_status = self.client.get(
+            reverse("export_hr_leave_history_csv"),
+            {"status": "ops_approved"},
+        )
+        self.assertIn("Forwarded to Scheduler", resp_ops_status.content.decode("utf-8"))
+
+    def test_hr_and_ops_clear_history_are_non_destructive_and_scoped(self):
+        hr_user, _ = self.make_user("hr.clear", role="hr_head")
+        ops_user, _ = self.make_user("ops.clear", role="ops_manager", programs="Alpha")
+        agent_a, _ = self.make_user("agent.clear.a", program="Alpha")
+        agent_b, _ = self.make_user("agent.clear.b", program="Beta")
+
+        today = date.today()
+        LeaveRequest.objects.create(
+            user=agent_a,
+            leave_type="annual",
+            start_date=today + timedelta(days=5),
+            end_date=today + timedelta(days=7),
+            days=3,
+            status="approved",
+        )
+        LeaveRequest.objects.create(
+            user=agent_b,
+            leave_type="annual",
+            start_date=today + timedelta(days=10),
+            end_date=today + timedelta(days=12),
+            days=3,
+            status="rejected",
+        )
+
+        initial_leave_count = LeaveRequest.objects.count()
+        initial_audit_count = HRAuditLog.objects.count()
+
+        self.client.login(username="hr.clear", password="Password!2027")
+        hr_resp = self.client.post(
+            reverse("hr_clear_leave_history"),
+            {"range": "all", "return_tab": "history"},
+        )
+        self.assertRedirectsToTab(hr_resp, "hr_dashboard", tab="history")
+        self.assertEqual(LeaveRequest.objects.count(), initial_leave_count)
+        self.assertEqual(
+            DismissedLeaveHistory.objects.filter(
+                user=hr_user, scope=DismissedLeaveHistory.SCOPE_HR
+            ).count(),
+            initial_leave_count,
+        )
+        self.assertGreater(HRAuditLog.objects.count(), initial_audit_count)
+        self.client.logout()
+
+        audit_before_ops = HRAuditLog.objects.count()
+        self.client.login(username="ops.clear", password="Password!2027")
+        ops_resp = self.client.post(
+            reverse("ops_clear_rejected_history"),
+            {"range": "all", "return_tab": "leave-history"},
+        )
+        self.assertRedirectsToTab(ops_resp, "ops_dashboard", tab="leave-history")
+        self.assertEqual(LeaveRequest.objects.count(), initial_leave_count)
+        self.assertEqual(
+            DismissedLeaveHistory.objects.filter(
+                user=ops_user, scope=DismissedLeaveHistory.SCOPE_OPS
+            ).count(),
+            1,
+        )
+        self.assertEqual(HRAuditLog.objects.count(), audit_before_ops)
+
+
+class RejectedLeaveDeletionTests(BaseDeskEscapeTestCase):
+    def setUp(self):
+        super().setUp()
+        self._media_dir = tempfile.TemporaryDirectory()
+        self._media_override = override_settings(MEDIA_ROOT=self._media_dir.name)
+        self._media_override.enable()
+
+    def tearDown(self):
+        self._media_override.disable()
+        self._media_dir.cleanup()
+        super().tearDown()
+
+    def _create_leave(self, user, status, day_offset=20, with_attachment=False, ops_note=""):
+        start = date.today() + timedelta(days=day_offset)
+        req = LeaveRequest.objects.create(
+            user=user,
+            leave_type="annual",
+            start_date=start,
+            end_date=start + timedelta(days=1),
+            days=2,
+            status=status,
+            ops_note=ops_note,
+        )
+        if with_attachment:
+            upload = SimpleUploadedFile("proof.pdf", b"%PDF-1.4 data", content_type="application/pdf")
+            LeaveRequestAttachment.objects.create(leave_request=req, uploaded_by=user, file=upload)
+        return req
+
+    def test_scheduler_dismisses_history_across_statuses_and_excludes_manual_entries(self):
+        agent_in, _ = self.make_user("agent.sched.in", program="Customer Care")
+        agent_out, _ = self.make_user("agent.sched.out", program="OtherProgram")
+        sched, _ = self.make_user("sched.del", role="scheduler", programs="Customer Care")
+
+        rej_in_1 = self._create_leave(agent_in, "rejected", 20, with_attachment=True)
+        rej_in_2 = self._create_leave(agent_in, "rejected", 30)
+        approved_in = self._create_leave(agent_in, "approved", 40)
+        manual_om = self._create_leave(agent_in, "approved", 45, ops_note="[Manual OM Entry] Walk-in")
+        manual_tl = self._create_leave(agent_in, "approved", 48, ops_note="[Manual TL Entry] Coverage")
+        rej_out = self._create_leave(agent_out, "rejected", 50)
+
+        self.client.login(username="sched.del", password="Password!2027")
+
+        dash_resp = self.client.get(reverse("scheduler_dashboard"))
+        self.assertEqual(dash_resp.status_code, 200)
+        visible_ids = {r.id for r in dash_resp.context["leave_history"]}
+        self.assertNotIn(manual_om.id, visible_ids)
+        self.assertNotIn(manual_tl.id, visible_ids)
+        self.assertIn(approved_in.id, visible_ids)
+
+        forbidden_resp = self.client.post(
+            reverse("scheduler_delete_rejected_leave", args=[rej_out.pk]),
+            {"return_tab": "leave-history"},
+        )
+        self.assertEqual(forbidden_resp.status_code, 403)
+        self.assertFalse(
+            DismissedLeaveHistory.objects.filter(
+                user=sched,
+                leave_request=rej_out,
+                scope=DismissedLeaveHistory.SCOPE_SCHEDULER,
+            ).exists()
+        )
+
+        del_resp = self.client.post(
+            reverse("scheduler_delete_rejected_leave", args=[rej_in_1.pk]),
+            {"return_tab": "rejected-leaves"},
+        )
+        self.assertRedirectsToTab(del_resp, "scheduler_dashboard", tab="rejected-leaves")
+        self.assertTrue(LeaveRequest.objects.filter(pk=rej_in_1.pk).exists())
+        self.assertTrue(LeaveRequestAttachment.objects.filter(leave_request=rej_in_1).exists())
+        self.assertTrue(
+            DismissedLeaveHistory.objects.filter(
+                user=sched,
+                leave_request=rej_in_1,
+                scope=DismissedLeaveHistory.SCOPE_SCHEDULER,
+            ).exists()
+        )
+
+        del_approved_resp = self.client.post(
+            reverse("scheduler_delete_rejected_leave", args=[approved_in.pk]),
+            {"return_tab": "confirmed-leaves"},
+        )
+        self.assertRedirectsToTab(del_approved_resp, "scheduler_dashboard", tab="confirmed-leaves")
+        self.assertTrue(LeaveRequest.objects.filter(pk=approved_in.pk).exists())
+
+        clear_resp = self.client.post(
+            reverse("scheduler_clear_rejected_history"),
+            {"return_tab": "leave-history"},
+        )
+        self.assertRedirectsToTab(clear_resp, "scheduler_dashboard", tab="leave-history")
+        self.assertTrue(
+            DismissedLeaveHistory.objects.filter(
+                user=sched,
+                leave_request=rej_in_2,
+                scope=DismissedLeaveHistory.SCOPE_SCHEDULER,
+            ).exists()
+        )
+        self.assertFalse(
+            DismissedLeaveHistory.objects.filter(
+                user=sched,
+                leave_request=manual_om,
+                scope=DismissedLeaveHistory.SCOPE_SCHEDULER,
+            ).exists()
+        )
+        self.assertFalse(
+            DismissedLeaveHistory.objects.filter(
+                user=sched,
+                leave_request=manual_tl,
+                scope=DismissedLeaveHistory.SCOPE_SCHEDULER,
+            ).exists()
+        )
+        self.assertTrue(LeaveRequest.objects.filter(pk=rej_out.pk).exists())
+
+    def test_ops_dismisses_history_across_statuses_and_read_only_is_blocked(self):
+        agent_in, _ = self.make_user("agent.ops.in", program="Customer Care")
+        agent_out, _ = self.make_user("agent.ops.out", program="OtherProgram")
+        ops, _ = self.make_user("ops.del", role="ops_manager", programs="Customer Care")
+        self.make_user("ops.all", role="ops_manager", programs="")
+
+        rej_in_1 = self._create_leave(agent_in, "rejected", 20, with_attachment=True)
+        rej_in_2 = self._create_leave(agent_in, "rejected", 30)
+        pending_in = self._create_leave(agent_in, "pending", 40)
+        rej_out = self._create_leave(agent_out, "rejected", 50)
+
+        self.client.login(username="ops.all", password="Password!2027")
+        self.assertEqual(
+            self.client.post(reverse("ops_delete_rejected_leave", args=[rej_in_1.pk])).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.post(reverse("ops_clear_rejected_history")).status_code,
+            403,
+        )
+        self.client.logout()
+
+        self.client.login(username="ops.del", password="Password!2027")
+        self.assertEqual(
+            self.client.post(reverse("ops_delete_rejected_leave", args=[rej_out.pk])).status_code,
+            403,
+        )
+
+        del_resp = self.client.post(
+            reverse("ops_delete_rejected_leave", args=[rej_in_1.pk]),
+            {"return_tab": "leave-history"},
+        )
+        self.assertRedirectsToTab(del_resp, "ops_dashboard", tab="leave-history")
+        self.assertTrue(LeaveRequest.objects.filter(pk=rej_in_1.pk).exists())
+        self.assertTrue(LeaveRequestAttachment.objects.filter(leave_request=rej_in_1).exists())
+        self.assertTrue(
+            DismissedLeaveHistory.objects.filter(
+                user=ops,
+                leave_request=rej_in_1,
+                scope=DismissedLeaveHistory.SCOPE_OPS,
+            ).exists()
+        )
+
+        clear_resp = self.client.post(
+            reverse("ops_clear_rejected_history"),
+            {"return_tab": "leave-history"},
+        )
+        self.assertRedirectsToTab(clear_resp, "ops_dashboard", tab="leave-history")
+        for req in (rej_in_2, pending_in):
+            self.assertTrue(LeaveRequest.objects.filter(pk=req.pk).exists())
+            self.assertTrue(
+                DismissedLeaveHistory.objects.filter(
+                    user=ops,
+                    leave_request=req,
+                    scope=DismissedLeaveHistory.SCOPE_OPS,
+                ).exists()
+            )
+        self.assertFalse(
+            DismissedLeaveHistory.objects.filter(
+                user=ops,
+                leave_request=rej_out,
+                scope=DismissedLeaveHistory.SCOPE_OPS,
+            ).exists()
+        )
+
+
+class StaffHistoryDismissalTests(BaseDeskEscapeTestCase):
+    def setUp(self):
+        super().setUp()
+        self._media_dir = tempfile.TemporaryDirectory()
+        self._media_override = override_settings(MEDIA_ROOT=self._media_dir.name)
+        self._media_override.enable()
+
+    def tearDown(self):
+        self._media_override.disable()
+        self._media_dir.cleanup()
+        super().tearDown()
+
+    def _create_leave(self, user, status, day_offset=20, with_attachment=False):
+        start = date.today() + timedelta(days=day_offset)
+        req = LeaveRequest.objects.create(
+            user=user,
+            leave_type="annual",
+            start_date=start,
+            end_date=start + timedelta(days=1),
+            days=2,
+            status=status,
+        )
+        if with_attachment:
+            upload = SimpleUploadedFile("staff_note.pdf", b"%PDF-1.4 data", content_type="application/pdf")
+            LeaveRequestAttachment.objects.create(leave_request=req, uploaded_by=user, file=upload)
+        return req
+
+    def test_support_staff_roles_can_dismiss_and_clear_own_history_without_db_delete(self):
+        for role_slug in ("real_time_analyst", "quality_analyst", "trainer"):
+            staff, _ = self.make_user(f"{role_slug}.user", role=role_slug)
+            other, _ = self.make_user(f"{role_slug}.other", role=role_slug)
+
+            own_approved = self._create_leave(staff, "approved", 20, with_attachment=True)
+            own_rejected = self._create_leave(staff, "rejected", 30)
+            other_leave = self._create_leave(other, "approved", 40)
+
+            self.client.login(username=staff.username, password="Password!2027")
+
+            other_resp = self.client.post(
+                reverse("staff_delete_leave_history", args=[other_leave.pk]),
+                {"return_tab": "history"},
+            )
+            self.assertEqual(other_resp.status_code, 404)
+            self.assertFalse(
+                DismissedLeaveHistory.objects.filter(
+                    user=staff,
+                    leave_request=other_leave,
+                    scope=DismissedLeaveHistory.SCOPE_STAFF,
+                ).exists()
+            )
+
+            del_resp = self.client.post(
+                reverse("staff_delete_leave_history", args=[own_approved.pk]),
+                {"return_tab": "history"},
+            )
+            self.assertRedirectsToTab(del_resp, "staff_dashboard", tab="history")
+            self.assertTrue(LeaveRequest.objects.filter(pk=own_approved.pk).exists())
+            self.assertTrue(LeaveRequestAttachment.objects.filter(leave_request=own_approved).exists())
+            self.assertTrue(
+                DismissedLeaveHistory.objects.filter(
+                    user=staff,
+                    leave_request=own_approved,
+                    scope=DismissedLeaveHistory.SCOPE_STAFF,
+                ).exists()
+            )
+
+            dash_after_del = self.client.get(reverse("staff_dashboard"))
+            self.assertEqual(dash_after_del.status_code, 200)
+            visible_ids = {r.id for r in dash_after_del.context["history"]}
+            self.assertNotIn(own_approved.id, visible_ids)
+            self.assertIn(own_rejected.id, visible_ids)
+
+            clear_resp = self.client.post(
+                reverse("staff_clear_leave_history"),
+                {"return_tab": "history"},
+            )
+            self.assertRedirectsToTab(clear_resp, "staff_dashboard", tab="history")
+            self.assertTrue(LeaveRequest.objects.filter(pk=own_rejected.pk).exists())
+            self.assertTrue(
+                DismissedLeaveHistory.objects.filter(
+                    user=staff,
+                    leave_request=own_rejected,
+                    scope=DismissedLeaveHistory.SCOPE_STAFF,
+                ).exists()
+            )
+
+            dash_after_clear = self.client.get(reverse("staff_dashboard"))
+            self.assertEqual(dash_after_clear.context["history"], [])
+            self.client.logout()

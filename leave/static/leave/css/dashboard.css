@@ -33,6 +33,11 @@
   --card-slate-value: rgb(30, 41, 59);
   --card-slate-hover-shadow: 0 8px 18px rgba(15, 23, 42, 0.08);
 
+  /* Balance tiles tinted blue */
+  --card-annual-bg: rgb(239, 246, 255);
+  --card-annual-border: rgb(191, 219, 254);
+  --card-annual-hover-border: rgb(147, 197, 253);
+
   --card-lagoon: rgb(230, 244, 241);
   --card-sand: rgb(253, 246, 234);
   --card-coral: rgb(253, 238, 233);
@@ -208,6 +213,20 @@ table {
 
 .text-green { color: var(--card-slate-value); }
 .text-grey { color: var(--card-slate-label); }
+
+/* All balance tiles tinted blue */
+.balances-grid .balance-tile,
+.balances-grid .balance-tile[data-leave-key],
+.balances-grid .balance-tile--annual {
+  background-color: var(--card-annual-bg);
+  border-color: var(--card-annual-border);
+}
+
+.balances-grid .balance-tile:hover,
+.balances-grid .balance-tile[data-leave-key]:hover,
+.balances-grid .balance-tile--annual:hover {
+  border-color: var(--card-annual-hover-border);
+}
 
 /* FORM BLOCK STYLES */
 .form-panel {

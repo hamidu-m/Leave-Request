@@ -42,14 +42,44 @@ urlpatterns = [
 
     # Leave requests, reviews & comments
     path("cancel/<int:pk>/", views.cancel_request, name="cancel_request"),
+    path(
+        "staff/history/<int:leave_id>/delete/",
+        views.staff_delete_leave_history,
+        name="staff_delete_leave_history",
+    ),
+    path(
+        "staff/history/clear/",
+        views.staff_clear_leave_history,
+        name="staff_clear_leave_history",
+    ),
     path("manual-leave/add/", views.add_manual_leave, name="add_manual_leave"),
     path("leave/book-own/", views.book_own_leave, name="book_own_leave"),
     path("tl/book-own-leave/", views.tl_book_own_leave, name="tl_book_own_leave"),
     path("team-leader/book-leave/", views.tl_book_agent_leave, name="tl_book_agent_leave"),
     path("leave/supervisor-review/<int:leave_id>/", views.supervisor_review_leave, name="supervisor_review_leave"),
     path("ops/leave/<int:leave_id>/review/", views.ops_review_leave, name="ops_review_leave"),
+    path(
+        "ops/leaves/<int:leave_id>/delete-rejected/",
+        views.ops_delete_rejected_leave,
+        name="ops_delete_rejected_leave",
+    ),
+    path(
+        "ops/leaves/clear-rejected/",
+        views.ops_clear_rejected_history,
+        name="ops_clear_rejected_history",
+    ),
     path("ops/leave/<int:leave_id>/comment/", views.ops_update_leave_comment, name="ops_update_leave_comment"),
     path("scheduler/leave/<int:leave_id>/review/", views.scheduler_review_leave, name="scheduler_review_leave"),
+    path(
+        "scheduler/leaves/<int:leave_id>/delete-rejected/",
+        views.scheduler_delete_rejected_leave,
+        name="scheduler_delete_rejected_leave",
+    ),
+    path(
+        "scheduler/leaves/clear-rejected/",
+        views.scheduler_clear_rejected_history,
+        name="scheduler_clear_rejected_history",
+    ),
     path("scheduler/leave/<int:leave_id>/comment/", views.scheduler_update_leave_comment, name="scheduler_update_leave_comment"),
 
     # HR management & exports
@@ -104,6 +134,8 @@ urlpatterns = [
         name="password_change_done",
     ),
     path("password-change/questions/", views.change_password_with_questions, name="change_password_with_questions"),
+    path("hr/leave-history/clear/", views.hr_clear_leave_history, name="hr_clear_leave_history"),
+
 ]
 
 if settings.DEBUG and settings.STATIC_ROOT:
